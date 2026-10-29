@@ -1,0 +1,12 @@
+# Ferramentas locais e caches
+.tools/
+*.exe
+bin/
+
+# Configurações dinâmicas e perfis locais
+config/perfil.json
+config/historico.jsonl
+*.tmp
+
+# Variáveis e segredos de ambiente
+.env

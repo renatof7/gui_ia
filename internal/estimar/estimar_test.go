@@ -1,0 +1,82 @@
+package estimar
+
+import (
+	"testing"
+	"time"
+
+	"ssdai/internal/perfil"
+)
+
+func TestTempoTotal(t *testing.T) {
+	// 1000 tokens de prompt a 100 tok/s = 10s
+	// 500 tokens de saída a 25 tok/s = 20s
+	// Total 1 rodada = 30s
+	dur := TempoTotal(1000, 500, 100.0, 25.0)
+	esperado := 30 * time.Second
+	if dur != esperado {
+		t.Errorf("esperava %v, obteve %v", esperado, dur)
+	}
+
+	// Com 3 rodadas = 90s
+	dur3 := TempoTotal(1000, 500, 100.0, 25.0, 3)
+	esperado3 := 90 * time.Second
+	if dur3 != esperado3 {
+		t.Errorf("esperava %v com 3 rodadas, obteve %v", esperado3, dur3)
+	}
+
+	// Tratamento com velocidade zero ou negativa
+	if z := TempoTotal(1000, 500, 0, 25.0); z != 0 {
+		t.Errorf("esperava 0 para velocidade zero, obteve %v", z)
+	}
+}
+
+func TestFormatar(t *testing.T) {
+	testes := []struct {
+		d        time.Duration
+		esperado string
+	}{
+		{0, "0s"},
+		{-5 * time.Second, "0s"},
+		{450 * time.Millisecond, "450ms"},
+		{5 * time.Second, "5.0s"},
+		{12500 * time.Millisecond, "12.5s"},
+		{90 * time.Second, "1m 30s"},
+		{3665 * time.Second, "1h 01m 05s"},
+	}
+
+	for _, tt := range testes {
+		resultado := Formatar(tt.d)
+		if resultado != tt.esperado {
+			t.Errorf("para %v esperava %q, obteve %q", tt.d, tt.esperado, resultado)
+		}
+	}
+}
+
+func TestComparar(t *testing.T) {
+	p := &perfil.Perfil{
+		LocalPromptTokensSec: 50.0,
+		LocalGenTokensSec:    10.0,
+		GroqPromptTokensSec:  500.0,
+		GroqGenTokensSec:     100.0,
+	}
+
+	res, err := Comparar(p, 500, 100)
+	if err != nil {
+		t.Fatalf("erro inesperado ao comparar: %v", err)
+	}
+
+	// Local: 500/50 + 100/10 = 10s + 10s = 20s
+	// Groq: 500/500 + 100/100 = 1s + 1s = 2s
+	if res.TempoLocal != 20*time.Second {
+		t.Errorf("TempoLocal esperado 20s, obteve %v", res.TempoLocal)
+	}
+	if res.TempoGroq != 2*time.Second {
+		t.Errorf("TempoGroq esperado 2s, obteve %v", res.TempoGroq)
+	}
+	if res.MaisRapido != "GROQ" {
+		t.Errorf("esperava Groq mais rápido, obteve %s", res.MaisRapido)
+	}
+	if res.DiferencaVezes != 10.0 {
+		t.Errorf("esperava diferença de 10x, obteve %.1fx", res.DiferencaVezes)
+	}
+}
