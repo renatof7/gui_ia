@@ -16,6 +16,24 @@ type InfoLimiteAviso struct {
 	MensagemAviso    string
 }
 
+// OpcoesEstimativa contém os parâmetros para o cálculo da estimativa.
+type OpcoesEstimativa struct {
+	PromptTokens int
+	GenTokens    int
+	Rodadas      int
+	TipoTarefa   string // Ex: 'refatoracao', 'bugfix', etc.
+}
+
+// InfoAjusteHistorico contém informações de calibração automática com base no histórico.
+type InfoAjusteHistorico struct {
+	TipoTarefa            string
+	TotalRegistros        int
+	AjustadoPeloHistorico bool
+	GenTokensOriginal     int
+	RodadasOriginal       int
+	DesvioMedioPct        float64
+}
+
 // ResultadoEstimativa consolida a comparação de tempo entre execução Local e Groq.
 type ResultadoEstimativa struct {
 	PromptTokens   int
@@ -29,6 +47,7 @@ type ResultadoEstimativa struct {
 	Velocidades    perfil.PontoCalibracao
 	Interpolado    bool
 	AvisoLimite    *InfoLimiteAviso
+	HistoricoInfo  *InfoAjusteHistorico
 }
 
 // TempoTotal calcula a duração esperada com base na contagem de tokens e velocidade (tokens por segundo).
@@ -77,16 +96,41 @@ func Formatar(d time.Duration) string {
 	return fmt.Sprintf("%dm %02ds", minutos, segundos)
 }
 
-// Comparar gera o resultado comparativo entre Local e Groq usando os dados do perfil calibrado
-// e verificando eventuais limites da Groq definidos em config/limites.json.
-func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*ResultadoEstimativa, error) {
+// CompararComOpcoes gera a estimativa considerando as opções completas (incluindo tipo e ajuste por histórico).
+func CompararComOpcoes(p *perfil.Perfil, opts OpcoesEstimativa) (*ResultadoEstimativa, error) {
 	if p == nil {
 		return nil, fmt.Errorf("perfil não fornecido para estimativa")
 	}
 
-	numRodadas := 1
-	if len(rodadas) > 0 && rodadas[0] > 1 {
-		numRodadas = rodadas[0]
+	promptTokens := opts.PromptTokens
+	genTokens := opts.GenTokens
+	numRodadas := opts.Rodadas
+	if numRodadas <= 0 {
+		numRodadas = 1
+	}
+
+	var histInfo *InfoAjusteHistorico
+	if opts.TipoTarefa != "" {
+		ajuste, err := perfil.ObterAjusteHistorico(opts.TipoTarefa)
+		if err == nil && ajuste != nil {
+			histInfo = &InfoAjusteHistorico{
+				TipoTarefa:        opts.TipoTarefa,
+				TotalRegistros:    ajuste.TotalRegistros,
+				GenTokensOriginal: genTokens,
+				RodadasOriginal:   numRodadas,
+				DesvioMedioPct:    ajuste.DesvioMedioPct,
+			}
+			// Com 3 ou mais registros do mesmo tipo, ajusta saída e rodadas pela média real
+			if ajuste.TotalRegistros >= 3 {
+				histInfo.AjustadoPeloHistorico = true
+				if ajuste.MediaGenTokens > 0 {
+					genTokens = ajuste.MediaGenTokens
+				}
+				if ajuste.MediaRodadas > 0 {
+					numRodadas = ajuste.MediaRodadas
+				}
+			}
+		}
 	}
 
 	// Obtém as velocidades via interpolação linear para o contexto solicitado
@@ -103,8 +147,6 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 		if lim, ok := limites.ObterLimiteModelo(p.ModeloGroq); ok && lim.TokensPorMinuto > 0 {
 			tokensTotais := (promptTokens + genTokens) * numRodadas
 			if tokensTotais > lim.TokensPorMinuto {
-				// Estourou a cota de tokens por minuto:
-				// Cada fatia além da primeira cota exige esperar 1 minuto (60 segundos)
 				tokensExcedentes := tokensTotais - lim.TokensPorMinuto
 				janelasEspera := int(math.Ceil(float64(tokensExcedentes) / float64(lim.TokensPorMinuto)))
 				tempoEspera := time.Duration(janelasEspera) * time.Minute
@@ -150,5 +192,19 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 		Velocidades:    ponto,
 		Interpolado:    len(p.Pontos) > 1,
 		AvisoLimite:    avisoLimite,
+		HistoricoInfo:  histInfo,
 	}, nil
+}
+
+// Comparar mantém a assinatura original para chamadas simples sem tipo de tarefa.
+func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*ResultadoEstimativa, error) {
+	numRodadas := 1
+	if len(rodadas) > 0 && rodadas[0] > 1 {
+		numRodadas = rodadas[0]
+	}
+	return CompararComOpcoes(p, OpcoesEstimativa{
+		PromptTokens: promptTokens,
+		GenTokens:    genTokens,
+		Rodadas:      numRodadas,
+	})
 }

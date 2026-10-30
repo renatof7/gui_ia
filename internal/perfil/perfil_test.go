@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSalvarECarregarPerfil(t *testing.T) {
@@ -236,5 +237,88 @@ func TestCarregarLimitesCorrompidos(t *testing.T) {
 	_, err = CarregarLimites()
 	if err == nil || !errors.Is(err, ErroLimitesCorrompido) {
 		t.Fatalf("esperava ErroLimitesCorrompido para JSON corrompido, obteve: %v", err)
+	}
+}
+
+func TestRegistrarECarregarHistorico(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+
+	// Sem histórico deve retornar slice vazio
+	regs, err := CarregarHistorico()
+	if err != nil {
+		t.Fatalf("erro inesperado ao ler histórico vazio: %v", err)
+	}
+	if len(regs) != 0 {
+		t.Fatalf("esperava 0 registros, obteve %d", len(regs))
+	}
+
+	// Adiciona primeiro registro
+	r1 := &RegistroTarefa{
+		Tipo:          "bugfix",
+		Modo:          "LOCAL",
+		PromptTokens:  1000,
+		GenTokens:     200,
+		Rodadas:       1,
+		TempoEstimado: 20 * time.Second,
+		TempoReal:     25 * time.Second,
+	}
+	if err := RegistrarTarefa(r1); err != nil {
+		t.Fatalf("falha ao registrar primeira tarefa: %v", err)
+	}
+
+	// Adiciona segundo registro
+	r2 := &RegistroTarefa{
+		Tipo:          "bugfix",
+		Modo:          "LOCAL",
+		PromptTokens:  1200,
+		GenTokens:     400,
+		Rodadas:       2,
+		TempoEstimado: 30 * time.Second,
+		TempoReal:     33 * time.Second,
+	}
+	if err := RegistrarTarefa(r2); err != nil {
+		t.Fatalf("falha ao registrar segunda tarefa: %v", err)
+	}
+
+	// Adiciona terceiro registro
+	r3 := &RegistroTarefa{
+		Tipo:          "bugfix",
+		Modo:          "GROQ",
+		PromptTokens:  1000,
+		GenTokens:     300,
+		Rodadas:       1,
+		TempoEstimado: 3 * time.Second,
+		TempoReal:     3 * time.Second,
+	}
+	if err := RegistrarTarefa(r3); err != nil {
+		t.Fatalf("falha ao registrar terceira tarefa: %v", err)
+	}
+
+	regsCarregados, err := CarregarHistorico()
+	if err != nil {
+		t.Fatalf("erro ao carregar histórico: %v", err)
+	}
+	if len(regsCarregados) != 3 {
+		t.Fatalf("esperava 3 registros, obteve %d", len(regsCarregados))
+	}
+
+	// Valida cálculo do ajuste com 3 registros do tipo 'bugfix'
+	ajuste, err := ObterAjusteHistorico("bugfix")
+	if err != nil {
+		t.Fatalf("falha ao obter ajuste de histórico: %v", err)
+	}
+	if ajuste == nil {
+		t.Fatal("esperava ajuste não nulo para bugfix")
+	}
+	if ajuste.TotalRegistros != 3 {
+		t.Errorf("TotalRegistros esperado 3, obteve %d", ajuste.TotalRegistros)
+	}
+	// Médias: GenTokens=(200+400+300)/3 = 300, Rodadas=(1+2+1)/3 = 1
+	if ajuste.MediaGenTokens != 300 {
+		t.Errorf("MediaGenTokens esperada 300, obteve %d", ajuste.MediaGenTokens)
+	}
+	if ajuste.MediaRodadas != 1 {
+		t.Errorf("MediaRodadas esperada 1, obteve %d", ajuste.MediaRodadas)
 	}
 }

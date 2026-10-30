@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"ssdai/internal/calibrar"
 	"ssdai/internal/estimar"
@@ -49,6 +50,8 @@ func executar(args []string) error {
 		return executarEstimar(subArgs, debug)
 	case "iniciar":
 		return executarIniciar(subArgs, debug)
+	case "registrar":
+		return executarRegistrar(subArgs, debug)
 	case "ajuda", "-h", "--help":
 		mostrarAjuda()
 		return nil
@@ -64,6 +67,7 @@ func mostrarAjuda() {
 	fmt.Println("  ssdai calibrar [opções]   Mede a velocidade do llama-server e da Groq")
 	fmt.Println("  ssdai estimar [opções]    Estima o tempo de uma tarefa em cada modo")
 	fmt.Println("  ssdai iniciar [opções]    Abre menu de decisão e executa o OpenCode")
+	fmt.Println("  ssdai registrar [opções]  Registra o tempo real de uma tarefa no histórico")
 	fmt.Println("  ssdai ajuda               Exibe esta mensagem de ajuda")
 	fmt.Println()
 	fmt.Println("Opções de calibração:")
@@ -71,10 +75,17 @@ func mostrarAjuda() {
 	fmt.Println("  --modelo-local NOME       Modelo no llama-server")
 	fmt.Println("  --modelo-groq NOME        Modelo na Groq")
 	fmt.Println()
+	fmt.Println("Opções de estimar:")
+	fmt.Println("  --prompt N                Tokens estimados de prompt (padrão: 1000)")
+	fmt.Println("  --saida N                 Tokens estimados de saída (padrão: 300)")
+	fmt.Println("  --rodadas N               Número de rodadas iterativas (padrão: 1)")
+	fmt.Println("  --tipo NOME               Tipo de tarefa (ex: bugfix, refatoracao, testes)")
+	fmt.Println()
 	fmt.Println("Opções de iniciar:")
 	fmt.Println("  --prompt N                Tokens estimados de prompt (padrão: 1000)")
 	fmt.Println("  --saida N                 Tokens estimados de saída (padrão: 300)")
 	fmt.Println("  --rodadas N               Número de rodadas iterativas (padrão: 1)")
+	fmt.Println("  --tipo NOME               Tipo de tarefa")
 	fmt.Println("  --modo local|groq         Escolhe diretamente o provedor sem menu")
 	fmt.Println()
 	fmt.Println("Opções globais:")
@@ -82,7 +93,8 @@ func mostrarAjuda() {
 	fmt.Println()
 	fmt.Println("Exemplos:")
 	fmt.Println("  ssdai calibrar --tamanhos 1000,4000,8000")
-	fmt.Println("  ssdai estimar --prompt 2500 --saida 500 --rodadas 3")
+	fmt.Println("  ssdai estimar --prompt 2500 --tipo bugfix")
+	fmt.Println("  ssdai registrar --tipo bugfix --modo local --tempo 45s")
 	fmt.Println("  ssdai iniciar --prompt 2000")
 }
 
@@ -158,6 +170,7 @@ func executarEstimar(args []string, debugGlobal bool) error {
 	promptTokens := fs.Int("prompt", 1000, "Tokens estimados de prompt (entrada)")
 	genTokens := fs.Int("saida", 300, "Tokens estimados de resposta (saída)")
 	rodadas := fs.Int("rodadas", 1, "Número de rodadas/interações com o modelo")
+	tipoTarefa := fs.String("tipo", "", "Tipo de tarefa para ajuste automático pelo histórico (ex: bugfix, refatoracao)")
 	_ = fs.Bool("debug", debugGlobal, "Ativa depuração")
 
 	if err := fs.Parse(args); err != nil {
@@ -169,12 +182,29 @@ func executarEstimar(args []string, debugGlobal bool) error {
 		return err
 	}
 
-	resultado, err := estimar.Comparar(p, *promptTokens, *genTokens, *rodadas)
+	opts := estimar.OpcoesEstimativa{
+		PromptTokens: *promptTokens,
+		GenTokens:    *genTokens,
+		Rodadas:      *rodadas,
+		TipoTarefa:   *tipoTarefa,
+	}
+
+	resultado, err := estimar.CompararComOpcoes(p, opts)
 	if err != nil {
 		return err
 	}
 
 	fmt.Println("=== ESTIMATIVA DE TEMPO ===")
+	if resultado.HistoricoInfo != nil {
+		if resultado.HistoricoInfo.AjustadoPeloHistorico {
+			fmt.Printf("Ajuste por histórico (%d execuções de %q): saída=%d tok | rodadas=%d (desvio médio histórico: %+.1f%%)\n",
+				resultado.HistoricoInfo.TotalRegistros, resultado.HistoricoInfo.TipoTarefa, resultado.GenTokens, resultado.Rodadas, resultado.HistoricoInfo.DesvioMedioPct)
+		} else {
+			fmt.Printf("Histórico para %q: %d execuções (mínimo de 3 para ajuste automático)\n",
+				resultado.HistoricoInfo.TipoTarefa, resultado.HistoricoInfo.TotalRegistros)
+		}
+	}
+
 	if resultado.Interpolado {
 		fmt.Printf("Contexto de entrada: %d tokens (interpolado) | Saída: %d tokens | Rodadas: %d\n\n", resultado.PromptTokens, resultado.GenTokens, resultado.Rodadas)
 	} else {
@@ -308,4 +338,116 @@ func executarIniciar(args []string, debugGlobal bool) error {
 	}
 
 	return fmt.Errorf("modo desconhecido: %s", modo)
+}
+
+func executarRegistrar(args []string, debugGlobal bool) error {
+	fs := flag.NewFlagSet("registrar", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	tipo := fs.String("tipo", "", "Tipo da tarefa (ex: bugfix, refatoracao, testes, novo_recurso)")
+	modo := fs.String("modo", "", "Modo utilizado ('local' ou 'groq')")
+	tempoStr := fs.String("tempo", "", "Tempo real gasto (ex: 45s, 1m30s, 2m)")
+	promptTokens := fs.Int("prompt", 0, "Tokens de entrada (opcional)")
+	saidaTokens := fs.Int("saida", 0, "Tokens de saída (opcional)")
+	rodadas := fs.Int("rodadas", 1, "Número de rodadas iterativas realizadas (opcional)")
+	_ = fs.Bool("debug", debugGlobal, "Ativa modo depuração")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	tipoEscolhido := strings.TrimSpace(*tipo)
+	modoEscolhido := strings.ToUpper(strings.TrimSpace(*modo))
+	duracaoStr := strings.TrimSpace(*tempoStr)
+
+	// Se não informados por flag, pergunta interativamente ao usuário
+	if tipoEscolhido == "" {
+		fmt.Print("Tipo da tarefa (ex: bugfix, refatoracao, testes, novo_recurso): ")
+		_, _ = fmt.Scanln(&tipoEscolhido)
+		tipoEscolhido = strings.TrimSpace(tipoEscolhido)
+	}
+
+	if modoEscolhido == "" {
+		fmt.Print("Modo utilizado ([1] Local  [2] Groq): ")
+		var entradaModo string
+		_, _ = fmt.Scanln(&entradaModo)
+		entradaModo = strings.TrimSpace(entradaModo)
+		if entradaModo == "1" || strings.EqualFold(entradaModo, "local") {
+			modoEscolhido = "LOCAL"
+		} else if entradaModo == "2" || strings.EqualFold(entradaModo, "groq") {
+			modoEscolhido = "GROQ"
+		}
+	} else if modoEscolhido == "1" {
+		modoEscolhido = "LOCAL"
+	} else if modoEscolhido == "2" {
+		modoEscolhido = "GROQ"
+	}
+
+	if duracaoStr == "" {
+		fmt.Print("Tempo real gasto (ex: 35s, 1m20s, 2m): ")
+		_, _ = fmt.Scanln(&duracaoStr)
+		duracaoStr = strings.TrimSpace(duracaoStr)
+	}
+
+	duracaoReal, err := time.ParseDuration(duracaoStr)
+	if err != nil {
+		// Tenta interpretar número puro como segundos
+		if segs, errSeg := strconv.ParseFloat(duracaoStr, 64); errSeg == nil && segs > 0 {
+			duracaoReal = time.Duration(segs * float64(time.Second))
+		} else {
+			return fmt.Errorf("formato de tempo inválido %q (use ex: 45s, 1m30s): %w", duracaoStr, err)
+		}
+	}
+
+	// Se houver perfil salvo, calcula a estimativa teórica que teria sido feita para medir o desvio
+	var tempoEstimado time.Duration
+	if p, errPerfil := perfil.Carregar(); errPerfil == nil && p != nil {
+		if *promptTokens <= 0 {
+			*promptTokens = 1000
+		}
+		if *saidaTokens <= 0 {
+			*saidaTokens = 300
+		}
+		resEst, errEst := estimar.Comparar(p, *promptTokens, *saidaTokens, *rodadas)
+		if errEst == nil && resEst != nil {
+			if modoEscolhido == "LOCAL" {
+				tempoEstimado = resEst.TempoLocal
+			} else {
+				tempoEstimado = resEst.TempoGroq
+			}
+		}
+	}
+
+	reg := &perfil.RegistroTarefa{
+		Data:          time.Now().Format("2006-01-02 15:04:05"),
+		Tipo:          tipoEscolhido,
+		Modo:          modoEscolhido,
+		PromptTokens:  *promptTokens,
+		GenTokens:     *saidaTokens,
+		Rodadas:       *rodadas,
+		TempoEstimado: tempoEstimado,
+		TempoReal:     duracaoReal,
+	}
+
+	if err := perfil.RegistrarTarefa(reg); err != nil {
+		return fmt.Errorf("falha ao salvar registro: %w", err)
+	}
+
+	fmt.Println("\nTarefa registrada com sucesso em config/historico.jsonl!")
+	fmt.Printf("Tipo: %s | Modo: %s | Tempo Real: %s\n", reg.Tipo, reg.Modo, estimar.Formatar(reg.TempoReal))
+	if reg.TempoEstimado > 0 {
+		fmt.Printf("Tempo Estimado: %s | Desvio: %+.1fs (%+.1f%%)\n",
+			estimar.Formatar(reg.TempoEstimado), reg.DesvioSegundos, reg.DesvioPct)
+	}
+
+	// Mostra se o tipo já possui dados suficientes para ajuste automático
+	if ajuste, _ := perfil.ObterAjusteHistorico(reg.Tipo); ajuste != nil {
+		if ajuste.TotalRegistros >= 3 {
+			fmt.Printf("-> Total de registros para %q: %d (Ajuste automático ativado nas próximas estimativas!)\n", ajuste.Tipo, ajuste.TotalRegistros)
+		} else {
+			fmt.Printf("-> Total de registros para %q: %d (registre %d mais para ativar ajuste automático)\n", ajuste.Tipo, ajuste.TotalRegistros, 3-ajuste.TotalRegistros)
+		}
+	}
+
+	return nil
 }

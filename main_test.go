@@ -71,4 +71,10 @@ func TestExecutarEstimarComPerfil(t *testing.T) {
 	if errIniciarSemChave == nil {
 		t.Fatal("esperava erro ao tentar iniciar modo groq sem chave, obteve nil")
 	}
+
+	// Testa registrar tarefa no histórico
+	errReg := executar([]string{"registrar", "--tipo", "bugfix", "--modo", "local", "--tempo", "30s"})
+	if errReg != nil {
+		t.Fatalf("esperava sucesso ao registrar tarefa, obteve: %v", errReg)
+	}
 }

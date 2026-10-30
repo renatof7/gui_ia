@@ -174,3 +174,61 @@ func TestCompararComEstouroDeRateLimit(t *testing.T) {
 		t.Errorf("TempoGroqTotal esperado %v, obteve %v", resEstouro.TempoGroq+time.Minute, resEstouro.TempoGroqTotal)
 	}
 }
+
+func TestCompararComAjusteHistorico(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+
+	// Registra 3 tarefas de 'refatoracao' com média de saída de 600 tokens e 3 rodadas
+	for i := 0; i < 3; i++ {
+		r := &perfil.RegistroTarefa{
+			Tipo:          "refatoracao",
+			Modo:          "LOCAL",
+			PromptTokens:  1500,
+			GenTokens:     600,
+			Rodadas:       3,
+			TempoEstimado: 40 * time.Second,
+			TempoReal:     45 * time.Second,
+		}
+		if err := perfil.RegistrarTarefa(r); err != nil {
+			t.Fatalf("falha ao registrar tarefa de teste: %v", err)
+		}
+	}
+
+	p := &perfil.Perfil{
+		ModeloLocal:          "local-test",
+		ModeloGroq:           "groq-test",
+		LocalPromptTokensSec: 100.0,
+		LocalGenTokensSec:    20.0,
+		GroqPromptTokensSec:  1000.0,
+		GroqGenTokensSec:     200.0,
+	}
+
+	// Faz estimativa passando saída padrão de 200 e rodadas=1, mas informando tipo 'refatoracao'
+	opts := OpcoesEstimativa{
+		PromptTokens: 1000,
+		GenTokens:    200,
+		Rodadas:      1,
+		TipoTarefa:   "refatoracao",
+	}
+
+	res, err := CompararComOpcoes(p, opts)
+	if err != nil {
+		t.Fatalf("erro ao estimar com opções: %v", err)
+	}
+
+	if res.HistoricoInfo == nil {
+		t.Fatal("esperava HistoricoInfo não nulo")
+	}
+	if !res.HistoricoInfo.AjustadoPeloHistorico {
+		t.Error("esperava AjustadoPeloHistorico=true para 3 registros")
+	}
+
+	// A saída e as rodadas devem ter sido ajustadas pela média histórica real (600 saída, 3 rodadas)
+	if res.GenTokens != 600 {
+		t.Errorf("GenTokens ajustado esperado 600, obteve %d", res.GenTokens)
+	}
+	if res.Rodadas != 3 {
+		t.Errorf("Rodadas ajustadas esperado 3, obteve %d", res.Rodadas)
+	}
+}
