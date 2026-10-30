@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  pull_request:
+    branches: [ "master", "main" ]
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        go: [ '1.21', '1.22' ]
+
+    steps:
+      - name: Checkout repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Go ${{ matrix.go }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          check-latest: true
+
+      - name: Verificar formatação (gofmt)
+        run: |
+          diff -u <(echo -n) <(gofmt -d .)
+        if: runner.os != 'Windows'
+
+      - name: Executar go vet
+        run: go vet ./...
+
+      - name: Executar testes unitários
+        run: go test -v -race ./...
+        if: runner.os != 'Windows'
+
+      - name: Executar testes unitários (Windows)
+        run: go test -v ./...
+        if: runner.os == 'Windows'

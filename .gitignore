@@ -1,12 +1,21 @@
-# Ferramentas locais e caches
-.tools/
-*.exe
+# Binários compilados e pastas de ferramentas
 bin/
+*.exe
+ssdai
+.tools/
 
-# Configurações dinâmicas e perfis locais
+# Arquivos de dados de usuário e estado da máquina
 config/perfil.json
 config/historico.jsonl
 *.tmp
 
-# Variáveis e segredos de ambiente
+# Credenciais e segredos locais (nunca comitar chaves)
 .env
+*.key
+*.pem
+
+# Arquivos temporários de SO e IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
