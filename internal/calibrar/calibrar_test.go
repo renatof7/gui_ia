@@ -286,3 +286,64 @@ func TestExecutarCalibracaoCompleta(t *testing.T) {
 		t.Errorf("esperava modelo salvo qwen2.5-coder-7b, obteve %s", carregado.ModeloLocal)
 	}
 }
+
+func TestExecutarCalibracaoMultiplosTamanhos(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+	t.Setenv("GROQ_API_KEY", "gsk_fake_key_12345")
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "health"):
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		case strings.Contains(r.URL.Path, "completion") && !strings.Contains(r.URL.Path, "chat"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(RespostaLlamaCompletion{
+				Content: "ok",
+				Timings: &RespostaLlamaTimings{
+					PromptPerSecond:    45.0,
+					PredictedPerSecond: 12.0,
+				},
+			})
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(RespostaGroqChat{
+				ID: "chatcmpl-ok",
+				Usage: RespostaGroqUsage{
+					PromptTokens:     100,
+					CompletionTokens: 50,
+					TotalTokens:      150,
+					PromptTime:       0.1,
+					CompletionTime:   0.25,
+				},
+			})
+		}
+	})
+
+	client := &http.Client{
+		Transport: &mockTransport{handler: handler},
+	}
+
+	opts := OpcoesCalibracao{
+		URLLocal:    "http://mock.llama",
+		URLGroq:     "http://mock.groq/chat/completions",
+		ModeloLocal: "qwen2.5-coder-7b",
+		ModeloGroq:  "llama-3.1-8b-instant",
+		Tamanhos:    []int{1000, 4000, 8000},
+		HTTPClient:  client,
+	}
+
+	p, err := ExecutarCalibracao(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("falha ao executar calibração multi-tamanhos: %v", err)
+	}
+
+	if len(p.Pontos) != 3 {
+		t.Fatalf("esperava 3 pontos calibrados, obteve %d", len(p.Pontos))
+	}
+
+	if p.Pontos[0].TamanhoContexto != 1000 || p.Pontos[1].TamanhoContexto != 4000 || p.Pontos[2].TamanhoContexto != 8000 {
+		t.Errorf("tamanhos de contexto inesperados nos pontos: %+v", p.Pontos)
+	}
+}

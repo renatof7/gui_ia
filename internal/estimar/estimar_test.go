@@ -80,3 +80,44 @@ func TestComparar(t *testing.T) {
 		t.Errorf("esperava diferença de 10x, obteve %.1fx", res.DiferencaVezes)
 	}
 }
+
+func TestCompararComMultiplosPontosInterpolados(t *testing.T) {
+	// Perfil com 2 pontos medidos
+	p := &perfil.Perfil{
+		Pontos: []perfil.PontoCalibracao{
+			{
+				TamanhoContexto:      1000,
+				LocalPromptTokensSec: 100.0,
+				LocalGenTokensSec:    20.0,
+				GroqPromptTokensSec:  1000.0,
+				GroqGenTokensSec:     200.0,
+			},
+			{
+				TamanhoContexto:      3000,
+				LocalPromptTokensSec: 20.0,
+				LocalGenTokensSec:    10.0,
+				GroqPromptTokensSec:  1000.0,
+				GroqGenTokensSec:     200.0,
+			},
+		},
+	}
+
+	// Consulta em 2000 tokens (ponto médio: LocalPrompt=60 tok/s, LocalGen=15 tok/s)
+	// Com saída de 150 tokens:
+	// Tempo Local = 2000/60 + 150/15 = 33.333s + 10s = 43.333s
+	res, err := Comparar(p, 2000, 150)
+	if err != nil {
+		t.Fatalf("erro ao estimar com múltiplos pontos: %v", err)
+	}
+
+	if !res.Interpolado {
+		t.Error("esperava campo Interpolado=true")
+	}
+
+	if res.Velocidades.LocalPromptTokensSec != 60.0 {
+		t.Errorf("esperava velocidade interpolada 60.0 tok/s, obteve %f", res.Velocidades.LocalPromptTokensSec)
+	}
+	if res.Velocidades.LocalGenTokensSec != 15.0 {
+		t.Errorf("esperava velocidade interpolada 15.0 tok/s, obteve %f", res.Velocidades.LocalGenTokensSec)
+	}
+}

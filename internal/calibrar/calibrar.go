@@ -30,6 +30,7 @@ type OpcoesCalibracao struct {
 	ModeloLocal   string
 	ModeloGroq    string
 	TamanhoPrompt int
+	Tamanhos      []int // Lista de tamanhos para calibração multi-ponto (ex: 1000, 4000, 8000)
 	TokensSaida   int
 	Debug         bool
 	HTTPClient    *http.Client
@@ -309,6 +310,8 @@ func CalibrarGroq(ctx context.Context, opts OpcoesCalibracao) (*ResultadoCalibra
 }
 
 // ExecutarCalibracao coordena a calibração de ambos os provedores e salva o perfil.
+// Se opts.Tamanhos contiver múltiplos tamanhos (ou pelo menos um), calibra para cada contexto
+// registrando a lista de pontos para interpolação na Fase 2.
 func ExecutarCalibracao(ctx context.Context, opts OpcoesCalibracao) (*perfil.Perfil, error) {
 	modeloLocal := opts.ModeloLocal
 	if modeloLocal == "" {
@@ -321,25 +324,54 @@ func ExecutarCalibracao(ctx context.Context, opts OpcoesCalibracao) (*perfil.Per
 
 	p := perfil.NovoPerfil(modeloLocal, modeloGroq)
 
-	// 1. Calibrar llama-server
-	fmt.Printf("Calibrando modelo local (%s)...\n", modeloLocal)
-	resLocal, err := CalibrarLocal(ctx, opts)
-	if err != nil {
-		return nil, fmt.Errorf("erro na calibração local: %w", err)
+	tamanhos := opts.Tamanhos
+	if len(tamanhos) == 0 {
+		if opts.TamanhoPrompt > 0 {
+			tamanhos = []int{opts.TamanhoPrompt}
+		} else {
+			tamanhos = []int{200}
+		}
 	}
-	p.LocalPromptTokensSec = resLocal.PromptTokensSec
-	p.LocalGenTokensSec = resLocal.GenTokensSec
-	fmt.Printf("-> Local: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resLocal.PromptTokensSec, resLocal.GenTokensSec)
 
-	// 2. Calibrar Groq
-	fmt.Printf("Calibrando Groq (%s)...\n", modeloGroq)
-	resGroq, err := CalibrarGroq(ctx, opts)
-	if err != nil {
-		return nil, fmt.Errorf("erro na calibração Groq: %w", err)
+	for _, tam := range tamanhos {
+		optsAtual := opts
+		optsAtual.TamanhoPrompt = tam
+
+		fmt.Printf("\n--- Calibrando contexto de %d tokens ---\n", tam)
+
+		// 1. Calibrar llama-server
+		fmt.Printf("Calibrando modelo local (%s) para %d tokens...\n", modeloLocal, tam)
+		resLocal, err := CalibrarLocal(ctx, optsAtual)
+		if err != nil {
+			return nil, fmt.Errorf("erro na calibração local (contexto %d): %w", tam, err)
+		}
+		fmt.Printf("-> Local: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resLocal.PromptTokensSec, resLocal.GenTokensSec)
+
+		// 2. Calibrar Groq
+		fmt.Printf("Calibrando Groq (%s) para %d tokens...\n", modeloGroq, tam)
+		resGroq, err := CalibrarGroq(ctx, optsAtual)
+		if err != nil {
+			return nil, fmt.Errorf("erro na calibração Groq (contexto %d): %w", tam, err)
+		}
+		fmt.Printf("-> Groq: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resGroq.PromptTokensSec, resGroq.GenTokensSec)
+
+		ponto := perfil.PontoCalibracao{
+			TamanhoContexto:      tam,
+			LocalPromptTokensSec: resLocal.PromptTokensSec,
+			LocalGenTokensSec:    resLocal.GenTokensSec,
+			GroqPromptTokensSec:  resGroq.PromptTokensSec,
+			GroqGenTokensSec:     resGroq.GenTokensSec,
+		}
+		p.Pontos = append(p.Pontos, ponto)
+
+		// Mantém o primeiro ou último ponto também nos campos legados para retrocompatibilidade
+		if len(p.Pontos) == 1 {
+			p.LocalPromptTokensSec = resLocal.PromptTokensSec
+			p.LocalGenTokensSec = resLocal.GenTokensSec
+			p.GroqPromptTokensSec = resGroq.PromptTokensSec
+			p.GroqGenTokensSec = resGroq.GenTokensSec
+		}
 	}
-	p.GroqPromptTokensSec = resGroq.PromptTokensSec
-	p.GroqGenTokensSec = resGroq.GenTokensSec
-	fmt.Printf("-> Groq: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resGroq.PromptTokensSec, resGroq.GenTokensSec)
 
 	// Salva atomicamente no perfil.json
 	if err := perfil.Salvar(p); err != nil {

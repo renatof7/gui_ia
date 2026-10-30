@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"ssdai/internal/calibrar"
 	"ssdai/internal/estimar"
@@ -60,11 +62,16 @@ func mostrarAjuda() {
 	fmt.Println("  ssdai estimar [opções]    Estima o tempo de uma tarefa em cada modo")
 	fmt.Println("  ssdai ajuda               Exibe esta mensagem de ajuda")
 	fmt.Println()
+	fmt.Println("Opções de calibração:")
+	fmt.Println("  --tamanhos N,N,N          Mede múltiplos contextos (ex: 1000,4000,8000)")
+	fmt.Println("  --modelo-local NOME       Modelo no llama-server")
+	fmt.Println("  --modelo-groq NOME        Modelo na Groq")
+	fmt.Println()
 	fmt.Println("Opções globais:")
 	fmt.Println("  --debug                   Imprime informações detalhadas e respostas brutas das APIs")
 	fmt.Println()
 	fmt.Println("Exemplos:")
-	fmt.Println("  ssdai calibrar --modelo-local qwen2.5-coder-7b")
+	fmt.Println("  ssdai calibrar --tamanhos 1000,4000,8000")
 	fmt.Println("  ssdai estimar --prompt 2500 --saida 500 --rodadas 3")
 }
 
@@ -78,10 +85,27 @@ func executarCalibrar(args []string, debugGlobal bool) error {
 	urlLocal := fs.String("url-local", calibrar.PadraoURLLocal, "URL base do llama-server")
 	urlGroq := fs.String("url-groq", calibrar.PadraoURLGroq, "URL da API Groq")
 	tamPrompt := fs.Int("prompt", 200, "Quantidade estimada de tokens de prompt para teste")
+	tamanhosStr := fs.String("tamanhos", "", "Lista de tamanhos de contexto separados por vírgula (ex: 1000,4000,8000)")
 	tamSaida := fs.Int("saida", 64, "Quantidade de tokens de saída para teste")
 
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+
+	var tamanhos []int
+	if *tamanhosStr != "" {
+		partes := strings.Split(*tamanhosStr, ",")
+		for _, p := range partes {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			val, err := strconv.Atoi(p)
+			if err != nil || val <= 0 {
+				return fmt.Errorf("tamanho de contexto inválido: %q (deve ser um número inteiro positivo)", p)
+			}
+			tamanhos = append(tamanhos, val)
+		}
 	}
 
 	opts := calibrar.OpcoesCalibracao{
@@ -90,6 +114,7 @@ func executarCalibrar(args []string, debugGlobal bool) error {
 		ModeloLocal:   *modeloLocal,
 		ModeloGroq:    *modeloGroq,
 		TamanhoPrompt: *tamPrompt,
+		Tamanhos:      tamanhos,
 		TokensSaida:   *tamSaida,
 		Debug:         *debug || debugGlobal,
 	}
@@ -101,8 +126,16 @@ func executarCalibrar(args []string, debugGlobal bool) error {
 
 	fmt.Println("\nCalibração concluída com sucesso!")
 	fmt.Printf("Perfil salvo em: %s\n", perfil.CaminhoPerfil())
-	fmt.Printf("Local:  Prompt=%.1f tok/s | Geração=%.1f tok/s\n", p.LocalPromptTokensSec, p.LocalGenTokensSec)
-	fmt.Printf("Groq:   Prompt=%.1f tok/s | Geração=%.1f tok/s\n", p.GroqPromptTokensSec, p.GroqGenTokensSec)
+	if len(p.Pontos) > 1 {
+		fmt.Printf("Pontos calibrados (%d contextos):\n", len(p.Pontos))
+		for _, pt := range p.Pontos {
+			fmt.Printf("  Contexto %5d tok | Local: %5.1f prompt, %4.1f gen | Groq: %6.1f prompt, %5.1f gen (tok/s)\n",
+				pt.TamanhoContexto, pt.LocalPromptTokensSec, pt.LocalGenTokensSec, pt.GroqPromptTokensSec, pt.GroqGenTokensSec)
+		}
+	} else {
+		fmt.Printf("Local:  Prompt=%.1f tok/s | Geração=%.1f tok/s\n", p.LocalPromptTokensSec, p.LocalGenTokensSec)
+		fmt.Printf("Groq:   Prompt=%.1f tok/s | Geração=%.1f tok/s\n", p.GroqPromptTokensSec, p.GroqGenTokensSec)
+	}
 
 	return nil
 }
@@ -131,15 +164,19 @@ func executarEstimar(args []string, debugGlobal bool) error {
 	}
 
 	fmt.Println("=== ESTIMATIVA DE TEMPO ===")
-	fmt.Printf("Contexto de entrada: %d tokens | Saída: %d tokens | Rodadas: %d\n\n", resultado.PromptTokens, resultado.GenTokens, resultado.Rodadas)
+	if resultado.Interpolado {
+		fmt.Printf("Contexto de entrada: %d tokens (interpolado) | Saída: %d tokens | Rodadas: %d\n\n", resultado.PromptTokens, resultado.GenTokens, resultado.Rodadas)
+	} else {
+		fmt.Printf("Contexto de entrada: %d tokens | Saída: %d tokens | Rodadas: %d\n\n", resultado.PromptTokens, resultado.GenTokens, resultado.Rodadas)
+	}
 
 	fmt.Printf("Modo LOCAL (%s):\n", p.ModeloLocal)
 	fmt.Printf("  Tempo estimado: %s\n", estimar.Formatar(resultado.TempoLocal))
-	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", p.LocalPromptTokensSec, p.LocalGenTokensSec)
+	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", resultado.Velocidades.LocalPromptTokensSec, resultado.Velocidades.LocalGenTokensSec)
 
 	fmt.Printf("Modo GROQ (%s):\n", p.ModeloGroq)
 	fmt.Printf("  Tempo estimado: %s\n", estimar.Formatar(resultado.TempoGroq))
-	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", p.GroqPromptTokensSec, p.GroqGenTokensSec)
+	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", resultado.Velocidades.GroqPromptTokensSec, resultado.Velocidades.GroqGenTokensSec)
 
 	if resultado.DiferencaVezes > 1.0 {
 		fmt.Printf("Decisão sugerida: %s (cerca de %.1fx mais rápido)\n", resultado.MaisRapido, resultado.DiferencaVezes)

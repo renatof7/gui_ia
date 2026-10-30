@@ -17,6 +17,8 @@ type ResultadoEstimativa struct {
 	TempoGroq      time.Duration
 	DiferencaVezes float64
 	MaisRapido     string
+	Velocidades    perfil.PontoCalibracao
+	Interpolado    bool
 }
 
 // TempoTotal calcula a duração esperada com base na contagem de tokens e velocidade (tokens por segundo).
@@ -76,8 +78,11 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 		numRodadas = rodadas[0]
 	}
 
-	tempoLocal := TempoTotal(promptTokens, genTokens, p.LocalPromptTokensSec, p.LocalGenTokensSec, numRodadas)
-	tempoGroq := TempoTotal(promptTokens, genTokens, p.GroqPromptTokensSec, p.GroqGenTokensSec, numRodadas)
+	// Obtém as velocidades via interpolação linear para o contexto solicitado
+	ponto := p.Interpolar(promptTokens)
+
+	tempoLocal := TempoTotal(promptTokens, genTokens, ponto.LocalPromptTokensSec, ponto.LocalGenTokensSec, numRodadas)
+	tempoGroq := TempoTotal(promptTokens, genTokens, ponto.GroqPromptTokensSec, ponto.GroqGenTokensSec, numRodadas)
 
 	var dif float64
 	var maisRapido string
@@ -104,5 +109,7 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 		TempoGroq:      tempoGroq,
 		DiferencaVezes: dif,
 		MaisRapido:     maisRapido,
+		Velocidades:    ponto,
+		Interpolado:    len(p.Pontos) > 1,
 	}, nil
 }

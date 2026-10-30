@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -160,4 +161,92 @@ func NovoPerfil(modeloLocal, modeloGroq string) *Perfil {
 		ModeloLocal:    modeloLocal,
 		ModeloGroq:     modeloGroq,
 	}
+}
+
+// ObterPontos retorna a lista de pontos de calibração ordenados por tamanho crescente.
+// Se o perfil for de versão antiga (com métricas únicas sem a lista de pontos),
+// sintetiza um ponto padrão para manter compatibilidade total com perfil.json antigo.
+func (p *Perfil) ObterPontos() []PontoCalibracao {
+	if len(p.Pontos) > 0 {
+		pontos := make([]PontoCalibracao, len(p.Pontos))
+		copy(pontos, p.Pontos)
+		sort.Slice(pontos, func(i, j int) bool {
+			return pontos[i].TamanhoContexto < pontos[j].TamanhoContexto
+		})
+		return pontos
+	}
+
+	return []PontoCalibracao{
+		{
+			TamanhoContexto:      1000,
+			LocalPromptTokensSec: p.LocalPromptTokensSec,
+			LocalGenTokensSec:    p.LocalGenTokensSec,
+			GroqPromptTokensSec:  p.GroqPromptTokensSec,
+			GroqGenTokensSec:     p.GroqGenTokensSec,
+		},
+	}
+}
+
+// Interpolar calcula as taxas de tokens/s estimadas para um dado tamanho de contexto.
+// Em CPU, a velocidade cai significativamente com o aumento do contexto (devido à banda
+// de memória e processamento de atenção). A interpolação linear entre os pontos mais
+// próximos reflete esse comportamento com muito mais fidelidade do que uma métrica fixa.
+func (p *Perfil) Interpolar(tamanho int) PontoCalibracao {
+	pontos := p.ObterPontos()
+	if len(pontos) == 0 {
+		return PontoCalibracao{TamanhoContexto: tamanho}
+	}
+
+	// Caso com ponto único (perfil legado ou medição única)
+	if len(pontos) == 1 {
+		res := pontos[0]
+		res.TamanhoContexto = tamanho
+		return res
+	}
+
+	// Se o contexto solicitado for menor ou igual ao primeiro ponto medido
+	if tamanho <= pontos[0].TamanhoContexto {
+		res := pontos[0]
+		res.TamanhoContexto = tamanho
+		return res
+	}
+
+	// Se o contexto solicitado for maior ou igual ao último ponto medido
+	ultimo := len(pontos) - 1
+	if tamanho >= pontos[ultimo].TamanhoContexto {
+		res := pontos[ultimo]
+		res.TamanhoContexto = tamanho
+		return res
+	}
+
+	// Interpolação linear entre o par de pontos [p0, p1]
+	for i := 0; i < ultimo; i++ {
+		p0 := pontos[i]
+		p1 := pontos[i+1]
+		if tamanho >= p0.TamanhoContexto && tamanho <= p1.TamanhoContexto {
+			deltaX := float64(p1.TamanhoContexto - p0.TamanhoContexto)
+			if deltaX <= 0 {
+				res := p0
+				res.TamanhoContexto = tamanho
+				return res
+			}
+			t := float64(tamanho-p0.TamanhoContexto) / deltaX
+
+			interp := func(v0, v1 float64) float64 {
+				return v0 + t*(v1-v0)
+			}
+
+			return PontoCalibracao{
+				TamanhoContexto:      tamanho,
+				LocalPromptTokensSec: interp(p0.LocalPromptTokensSec, p1.LocalPromptTokensSec),
+				LocalGenTokensSec:    interp(p0.LocalGenTokensSec, p1.LocalGenTokensSec),
+				GroqPromptTokensSec:  interp(p0.GroqPromptTokensSec, p1.GroqPromptTokensSec),
+				GroqGenTokensSec:     interp(p0.GroqGenTokensSec, p1.GroqGenTokensSec),
+			}
+		}
+	}
+
+	res := pontos[ultimo]
+	res.TamanhoContexto = tamanho
+	return res
 }

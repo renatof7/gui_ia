@@ -58,4 +58,10 @@ func TestExecutarEstimarComPerfil(t *testing.T) {
 	if err := executar([]string{"--debug", "estimar", "--prompt", "500"}); err != nil {
 		t.Fatalf("esperava sucesso com flag --debug, obteve: %v", err)
 	}
+
+	// Testa calibração com validação de tamanhos inválidos
+	errTamanhos := executar([]string{"calibrar", "--tamanhos", "1000,invalido"})
+	if errTamanhos == nil {
+		t.Fatal("esperava erro ao passar tamanho de contexto inválido, obteve nil")
+	}
 }

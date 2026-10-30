@@ -96,3 +96,81 @@ func TestRaizPersonalizada(t *testing.T) {
 		t.Errorf("esperava raiz %s, obteve %s", dir, raiz)
 	}
 }
+
+func TestInterpolacaoPontos(t *testing.T) {
+	// Perfil com 3 pontos medidos: 1000, 4000, 8000
+	p := &Perfil{
+		Pontos: []PontoCalibracao{
+			{
+				TamanhoContexto:      1000,
+				LocalPromptTokensSec: 100.0,
+				LocalGenTokensSec:    20.0,
+				GroqPromptTokensSec:  1000.0,
+				GroqGenTokensSec:     200.0,
+			},
+			{
+				TamanhoContexto:      4000,
+				LocalPromptTokensSec: 40.0,
+				LocalGenTokensSec:    14.0,
+				GroqPromptTokensSec:  950.0,
+				GroqGenTokensSec:     190.0,
+			},
+			{
+				TamanhoContexto:      8000,
+				LocalPromptTokensSec: 20.0,
+				LocalGenTokensSec:    10.0,
+				GroqPromptTokensSec:  900.0,
+				GroqGenTokensSec:     180.0,
+			},
+		},
+	}
+
+	// 1. Abaixo do limite mínimo (< 1000) usa o valor do ponto de 1000
+	ptAbaixo := p.Interpolar(500)
+	if ptAbaixo.LocalPromptTokensSec != 100.0 {
+		t.Errorf("esperava 100.0 para contexto 500, obteve %f", ptAbaixo.LocalPromptTokensSec)
+	}
+
+	// 2. Acima do limite máximo (> 8000) usa o valor do ponto de 8000
+	ptAcima := p.Interpolar(10000)
+	if ptAcima.LocalPromptTokensSec != 20.0 {
+		t.Errorf("esperava 20.0 para contexto 10000, obteve %f", ptAcima.LocalPromptTokensSec)
+	}
+
+	// 3. Exatamente em um ponto calibrado (4000)
+	ptExato := p.Interpolar(4000)
+	if ptExato.LocalPromptTokensSec != 40.0 || ptExato.LocalGenTokensSec != 14.0 {
+		t.Errorf("esperava valores exatos no ponto 4000, obteve prompt=%f gen=%f", ptExato.LocalPromptTokensSec, ptExato.LocalGenTokensSec)
+	}
+
+	// 4. Ponto médio entre 1000 e 4000 -> 2500 tokens (t = 0.5)
+	// LocalPrompt esperado: 100 + 0.5 * (40 - 100) = 70.0
+	// LocalGen esperado: 20 + 0.5 * (14 - 20) = 17.0
+	ptMeio := p.Interpolar(2500)
+	if ptMeio.LocalPromptTokensSec != 70.0 {
+		t.Errorf("esperava 70.0 para LocalPrompt no contexto 2500, obteve %f", ptMeio.LocalPromptTokensSec)
+	}
+	if ptMeio.LocalGenTokensSec != 17.0 {
+		t.Errorf("esperava 17.0 para LocalGen no contexto 2500, obteve %f", ptMeio.LocalGenTokensSec)
+	}
+}
+
+func TestCompatibilidadePerfilAntigoSemPontos(t *testing.T) {
+	// Perfil legado contendo apenas métricas únicas (sem slice Pontos)
+	pLegado := &Perfil{
+		ModeloLocal:          "modelo-antigo",
+		LocalPromptTokensSec: 55.0,
+		LocalGenTokensSec:    15.0,
+		GroqPromptTokensSec:  800.0,
+		GroqGenTokensSec:     120.0,
+	}
+
+	// Deve funcionar e retornar as métricas fixas independente do tamanho pedido
+	pt := pLegado.Interpolar(5000)
+	if pt.LocalPromptTokensSec != 55.0 {
+		t.Errorf("esperava 55.0 para perfil legado, obteve %f", pt.LocalPromptTokensSec)
+	}
+	if pt.LocalGenTokensSec != 15.0 {
+		t.Errorf("esperava 15.0 para perfil legado, obteve %f", pt.LocalGenTokensSec)
+	}
+}
