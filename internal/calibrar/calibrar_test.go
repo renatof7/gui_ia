@@ -119,6 +119,12 @@ func TestCalibrarGroqSucessoComTemposInternos(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		// Adiciona cabeçalhos de rate limit da Groq conforme docs/groq.md
+		w.Header().Set("x-ratelimit-limit-requests", "30")
+		w.Header().Set("x-ratelimit-remaining-requests", "29")
+		w.Header().Set("x-ratelimit-remaining-tokens", "5850")
+		w.Header().Set("x-ratelimit-reset-tokens", "1.5s")
+
 		w.WriteHeader(http.StatusOK)
 		resp := RespostaGroqChat{
 			ID: "chatcmpl-mock",
@@ -156,6 +162,13 @@ func TestCalibrarGroqSucessoComTemposInternos(t *testing.T) {
 	if res.GenTokensSec != 200.0 {
 		t.Errorf("GenTokensSec esperado 200.0, obteve %f", res.GenTokensSec)
 	}
+
+	if res.RateLimit == nil {
+		t.Fatal("esperava que cabeçalhos de rate limit tivessem sido capturados")
+	}
+	if res.RateLimit.RemainingTokens != "5850" {
+		t.Errorf("RemainingTokens esperado 5850, obteve %s", res.RateLimit.RemainingTokens)
+	}
 }
 
 func TestCalibrarGroqSemTemposInternos(t *testing.T) {
@@ -163,6 +176,12 @@ func TestCalibrarGroqSemTemposInternos(t *testing.T) {
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		// Adiciona cabeçalhos de rate limit da Groq conforme docs/groq.md
+		w.Header().Set("x-ratelimit-limit-requests", "30")
+		w.Header().Set("x-ratelimit-remaining-requests", "29")
+		w.Header().Set("x-ratelimit-remaining-tokens", "5850")
+		w.Header().Set("x-ratelimit-reset-tokens", "1.5s")
+
 		w.WriteHeader(http.StatusOK)
 		// Simula caso em que a Groq NÃO traz os tempos internos
 		resp := RespostaGroqChat{

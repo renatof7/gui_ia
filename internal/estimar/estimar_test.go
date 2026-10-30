@@ -121,3 +121,56 @@ func TestCompararComMultiplosPontosInterpolados(t *testing.T) {
 		t.Errorf("esperava velocidade interpolada 15.0 tok/s, obteve %f", res.Velocidades.LocalGenTokensSec)
 	}
 }
+
+func TestCompararComEstouroDeRateLimit(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+
+	// Salva limites onde o modelo tem cota de 3000 tokens/min
+	limites := &perfil.Limites{
+		Modelos: map[string]perfil.LimiteModelo{
+			"llama-3.1-8b-instant": {
+				TokensPorMinuto: 3000,
+			},
+		},
+	}
+	if err := perfil.SalvarLimites(limites); err != nil {
+		t.Fatalf("falha ao salvar limites: %v", err)
+	}
+
+	p := &perfil.Perfil{
+		ModeloLocal:          "local-test",
+		ModeloGroq:           "llama-3.1-8b-instant",
+		LocalPromptTokensSec: 50.0,
+		LocalGenTokensSec:    10.0,
+		GroqPromptTokensSec:  1000.0,
+		GroqGenTokensSec:     200.0,
+	}
+
+	// Cenário 1: 2000 prompt + 500 saída = 2500 tokens (dentro do limite de 3000)
+	resOk, err := Comparar(p, 2000, 500)
+	if err != nil {
+		t.Fatalf("erro ao estimar dentro do limite: %v", err)
+	}
+	if resOk.AvisoLimite != nil {
+		t.Errorf("não esperava aviso de limite para 2500 tokens")
+	}
+	if resOk.TempoGroqTotal != resOk.TempoGroq {
+		t.Errorf("TempoGroqTotal deveria ser igual a TempoGroq")
+	}
+
+	// Cenário 2: 4000 prompt + 500 saída = 4500 tokens (estoura 3000 em 1500 tokens) -> 1 janela de espera (+1 minuto)
+	resEstouro, err := Comparar(p, 4000, 500)
+	if err != nil {
+		t.Fatalf("erro ao estimar com estouro de limite: %v", err)
+	}
+	if resEstouro.AvisoLimite == nil {
+		t.Fatal("esperava aviso de limite para 4500 tokens")
+	}
+	if resEstouro.AvisoLimite.TempoEspera != time.Minute {
+		t.Errorf("esperava 1 minuto de espera, obteve %v", resEstouro.AvisoLimite.TempoEspera)
+	}
+	if resEstouro.TempoGroqTotal != resEstouro.TempoGroq+time.Minute {
+		t.Errorf("TempoGroqTotal esperado %v, obteve %v", resEstouro.TempoGroq+time.Minute, resEstouro.TempoGroqTotal)
+	}
+}

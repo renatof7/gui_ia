@@ -1,0 +1,14 @@
+{
+  "modelos": {
+    "llama-3.1-8b-instant": {
+      "requisicoes_min": 30,
+      "tokens_min": 6000,
+      "requisicoes_dia": 14400
+    },
+    "llama-3.3-70b-versatile": {
+      "requisicoes_min": 30,
+      "tokens_min": 6000,
+      "requisicoes_dia": 14400
+    }
+  }
+}

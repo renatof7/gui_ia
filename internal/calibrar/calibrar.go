@@ -68,10 +68,21 @@ type RespostaGroqChat struct {
 	Usage RespostaGroqUsage `json:"usage"`
 }
 
-// ResultadoCalibracao guarda as velocidades medidas em tokens por segundo.
+// InfoRateLimit contém os cabeçalhos de rate limit retornados pela Groq.
+type InfoRateLimit struct {
+	LimitRequests     string
+	LimitTokens       string
+	RemainingRequests string
+	RemainingTokens   string
+	ResetRequests     string
+	ResetTokens       string
+}
+
+// ResultadoCalibracao guarda as velocidades medidas em tokens por segundo e eventuais cabeçalhos de rate limit.
 type ResultadoCalibracao struct {
 	PromptTokensSec float64
 	GenTokensSec    float64
+	RateLimit       *InfoRateLimit
 }
 
 // GerarPrompt gera um texto de teste sintético aproximado para o número de tokens solicitado.
@@ -279,6 +290,20 @@ func CalibrarGroq(ctx context.Context, opts OpcoesCalibracao) (*ResultadoCalibra
 	}
 
 	res := &ResultadoCalibracao{}
+
+	// Lê cabeçalhos de Rate Limit descritos na documentação docs/groq.md
+	rl := &InfoRateLimit{
+		LimitRequests:     resp.Header.Get("x-ratelimit-limit-requests"),
+		LimitTokens:       resp.Header.Get("x-ratelimit-limit-tokens"),
+		RemainingRequests: resp.Header.Get("x-ratelimit-remaining-requests"),
+		RemainingTokens:   resp.Header.Get("x-ratelimit-remaining-tokens"),
+		ResetRequests:     resp.Header.Get("x-ratelimit-reset-requests"),
+		ResetTokens:       resp.Header.Get("x-ratelimit-reset-tokens"),
+	}
+	if rl.RemainingRequests != "" || rl.RemainingTokens != "" {
+		res.RateLimit = rl
+	}
+
 	u := parsed.Usage
 
 	// Caso os tempos internos estejam presentes
@@ -354,6 +379,10 @@ func ExecutarCalibracao(ctx context.Context, opts OpcoesCalibracao) (*perfil.Per
 			return nil, fmt.Errorf("erro na calibração Groq (contexto %d): %w", tam, err)
 		}
 		fmt.Printf("-> Groq: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resGroq.PromptTokensSec, resGroq.GenTokensSec)
+		if resGroq.RateLimit != nil {
+			fmt.Printf("   Rate Limit Groq restante: %s reqs | %s tokens (reset: %s)\n",
+				resGroq.RateLimit.RemainingRequests, resGroq.RateLimit.RemainingTokens, resGroq.RateLimit.ResetTokens)
+		}
 
 		ponto := perfil.PontoCalibracao{
 			TamanhoContexto:      tam,

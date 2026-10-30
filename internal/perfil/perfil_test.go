@@ -174,3 +174,67 @@ func TestCompatibilidadePerfilAntigoSemPontos(t *testing.T) {
 		t.Errorf("esperava 15.0 para perfil legado, obteve %f", pt.LocalGenTokensSec)
 	}
 }
+
+func TestSalvarECarregarLimites(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+
+	// Sem arquivo salvo deve retornar nil sem erro
+	limitesVazio, err := CarregarLimites()
+	if err != nil {
+		t.Fatalf("erro inesperado ao carregar limites inexistentes: %v", err)
+	}
+	if limitesVazio != nil {
+		t.Errorf("esperava nil para arquivo de limites inexistente, obteve %+v", limitesVazio)
+	}
+
+	// Salva limites
+	l := &Limites{
+		Modelos: map[string]LimiteModelo{
+			"llama-3.1-8b-instant": {
+				RequisicoesPorMinuto: 30,
+				TokensPorMinuto:      6000,
+				RequisicoesPorDia:    14400,
+			},
+		},
+	}
+
+	if err := SalvarLimites(l); err != nil {
+		t.Fatalf("falha ao salvar limites: %v", err)
+	}
+
+	carregado, err := CarregarLimites()
+	if err != nil {
+		t.Fatalf("falha ao carregar limites salvos: %v", err)
+	}
+
+	mod, ok := carregado.ObterLimiteModelo("LLAMA-3.1-8B-INSTANT")
+	if !ok {
+		t.Fatal("esperava encontrar modelo com case-insensitive")
+	}
+	if mod.TokensPorMinuto != 6000 {
+		t.Errorf("TokensPorMinuto esperado 6000, obteve %d", mod.TokensPorMinuto)
+	}
+}
+
+func TestCarregarLimitesCorrompidos(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SSDAI_RAIZ", dir)
+
+	caminho := filepath.Join(dir, "config", "limites.json")
+	_ = os.MkdirAll(filepath.Dir(caminho), 0755)
+
+	// Arquivo vazio
+	_ = os.WriteFile(caminho, []byte(""), 0644)
+	_, err := CarregarLimites()
+	if err == nil || !errors.Is(err, ErroLimitesCorrompido) {
+		t.Fatalf("esperava ErroLimitesCorrompido para limites vazio, obteve: %v", err)
+	}
+
+	// JSON truncado
+	_ = os.WriteFile(caminho, []byte("{ \"modelos\": "), 0644)
+	_, err = CarregarLimites()
+	if err == nil || !errors.Is(err, ErroLimitesCorrompido) {
+		t.Fatalf("esperava ErroLimitesCorrompido para JSON corrompido, obteve: %v", err)
+	}
+}

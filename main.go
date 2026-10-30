@@ -175,7 +175,14 @@ func executarEstimar(args []string, debugGlobal bool) error {
 	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", resultado.Velocidades.LocalPromptTokensSec, resultado.Velocidades.LocalGenTokensSec)
 
 	fmt.Printf("Modo GROQ (%s):\n", p.ModeloGroq)
-	fmt.Printf("  Tempo estimado: %s\n", estimar.Formatar(resultado.TempoGroq))
+	if resultado.AvisoLimite != nil {
+		fmt.Printf("  Tempo de inferência: %s\n", estimar.Formatar(resultado.TempoGroq))
+		fmt.Printf("  Tempo de espera (limite): +%s\n", estimar.Formatar(resultado.AvisoLimite.TempoEspera))
+		fmt.Printf("  Tempo total esperado:     %s\n", estimar.Formatar(resultado.TempoGroqTotal))
+		fmt.Printf("  Aviso: %s\n", resultado.AvisoLimite.MensagemAviso)
+	} else {
+		fmt.Printf("  Tempo estimado: %s\n", estimar.Formatar(resultado.TempoGroq))
+	}
 	fmt.Printf("  Velocidades:    Prompt=%.1f tok/s | Geração=%.1f tok/s\n\n", resultado.Velocidades.GroqPromptTokensSec, resultado.Velocidades.GroqGenTokensSec)
 
 	if resultado.DiferencaVezes > 1.0 {

@@ -8,6 +8,14 @@ import (
 	"ssdai/internal/perfil"
 )
 
+// InfoLimiteAviso contém detalhes de espera caso a tarefa exceda os limites do Groq.
+type InfoLimiteAviso struct {
+	LimiteTokensMin  int
+	TokensExcedentes int
+	TempoEspera      time.Duration
+	MensagemAviso    string
+}
+
 // ResultadoEstimativa consolida a comparação de tempo entre execução Local e Groq.
 type ResultadoEstimativa struct {
 	PromptTokens   int
@@ -15,10 +23,12 @@ type ResultadoEstimativa struct {
 	Rodadas        int
 	TempoLocal     time.Duration
 	TempoGroq      time.Duration
+	TempoGroqTotal time.Duration // Inclui tempo de espera por rate limit, se houver
 	DiferencaVezes float64
 	MaisRapido     string
 	Velocidades    perfil.PontoCalibracao
 	Interpolado    bool
+	AvisoLimite    *InfoLimiteAviso
 }
 
 // TempoTotal calcula a duração esperada com base na contagem de tokens e velocidade (tokens por segundo).
@@ -67,7 +77,8 @@ func Formatar(d time.Duration) string {
 	return fmt.Sprintf("%dm %02ds", minutos, segundos)
 }
 
-// Comparar gera o resultado comparativo entre Local e Groq usando os dados do perfil calibrado.
+// Comparar gera o resultado comparativo entre Local e Groq usando os dados do perfil calibrado
+// e verificando eventuais limites da Groq definidos em config/limites.json.
 func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*ResultadoEstimativa, error) {
 	if p == nil {
 		return nil, fmt.Errorf("perfil não fornecido para estimativa")
@@ -83,19 +94,45 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 
 	tempoLocal := TempoTotal(promptTokens, genTokens, ponto.LocalPromptTokensSec, ponto.LocalGenTokensSec, numRodadas)
 	tempoGroq := TempoTotal(promptTokens, genTokens, ponto.GroqPromptTokensSec, ponto.GroqGenTokensSec, numRodadas)
+	tempoGroqTotal := tempoGroq
+
+	// Verificação de limites de taxa (Rate Limit) do Groq (tokens por minuto)
+	var avisoLimite *InfoLimiteAviso
+	limites, _ := perfil.CarregarLimites()
+	if limites != nil {
+		if lim, ok := limites.ObterLimiteModelo(p.ModeloGroq); ok && lim.TokensPorMinuto > 0 {
+			tokensTotais := (promptTokens + genTokens) * numRodadas
+			if tokensTotais > lim.TokensPorMinuto {
+				// Estourou a cota de tokens por minuto:
+				// Cada fatia além da primeira cota exige esperar 1 minuto (60 segundos)
+				tokensExcedentes := tokensTotais - lim.TokensPorMinuto
+				janelasEspera := int(math.Ceil(float64(tokensExcedentes) / float64(lim.TokensPorMinuto)))
+				tempoEspera := time.Duration(janelasEspera) * time.Minute
+
+				tempoGroqTotal += tempoEspera
+				avisoLimite = &InfoLimiteAviso{
+					LimiteTokensMin:  lim.TokensPorMinuto,
+					TokensExcedentes: tokensExcedentes,
+					TempoEspera:      tempoEspera,
+					MensagemAviso: fmt.Sprintf("Atenção: A tarefa consome %d tokens, estourando o limite de %d tokens/min da Groq. Espera de +%s adicionada.",
+						tokensTotais, lim.TokensPorMinuto, Formatar(tempoEspera)),
+				}
+			}
+		}
+	}
 
 	var dif float64
 	var maisRapido string
 
-	if tempoGroq > 0 && tempoLocal > 0 {
-		if tempoLocal >= tempoGroq {
-			dif = float64(tempoLocal) / float64(tempoGroq)
+	if tempoGroqTotal > 0 && tempoLocal > 0 {
+		if tempoLocal >= tempoGroqTotal {
+			dif = float64(tempoLocal) / float64(tempoGroqTotal)
 			maisRapido = "GROQ"
 		} else {
-			dif = float64(tempoGroq) / float64(tempoLocal)
+			dif = float64(tempoGroqTotal) / float64(tempoLocal)
 			maisRapido = "LOCAL"
 		}
-	} else if tempoGroq > 0 {
+	} else if tempoGroqTotal > 0 {
 		maisRapido = "GROQ"
 	} else {
 		maisRapido = "LOCAL"
@@ -107,9 +144,11 @@ func Comparar(p *perfil.Perfil, promptTokens, genTokens int, rodadas ...int) (*R
 		Rodadas:        numRodadas,
 		TempoLocal:     tempoLocal,
 		TempoGroq:      tempoGroq,
+		TempoGroqTotal: tempoGroqTotal,
 		DiferencaVezes: dif,
 		MaisRapido:     maisRapido,
 		Velocidades:    ponto,
 		Interpolado:    len(p.Pontos) > 1,
+		AvisoLimite:    avisoLimite,
 	}, nil
 }
