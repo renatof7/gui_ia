@@ -64,4 +64,11 @@ func TestExecutarEstimarComPerfil(t *testing.T) {
 	if errTamanhos == nil {
 		t.Fatal("esperava erro ao passar tamanho de contexto inválido, obteve nil")
 	}
+
+	// Testa iniciar com modo groq sem chave
+	t.Setenv("GROQ_API_KEY", "")
+	errIniciarSemChave := executar([]string{"iniciar", "--modo", "groq"})
+	if errIniciarSemChave == nil {
+		t.Fatal("esperava erro ao tentar iniciar modo groq sem chave, obteve nil")
+	}
 }

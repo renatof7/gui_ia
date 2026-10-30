@@ -2,13 +2,29 @@
 
 ## Descrição
 O OpenCode é o agente de código executado via CLI no SSD.
+O executável fica tipicamente em `bin/opencode.exe` ou no PATH do sistema.
 
-## Configuração de Provedor
-O OpenCode aceita opções de provedor de modelo de linguagem:
-- Modo Local:
-  - Base URL: `http://127.0.0.1:8080/v1`
-  - Modelo: Configurado em `config/local.json`
-- Modo Groq:
-  - Base URL: `https://api.groq.com/openai/v1`
-  - Chave: `$GROQ_API_KEY`
-  - Modelo: Configurado via flag ou perfil
+## Invocação via CLI
+
+O OpenCode suporta as seguintes variáveis de ambiente e flags:
+
+### Modo Local (llama-server)
+Variáveis de ambiente:
+- `OPENAI_BASE_URL=http://127.0.0.1:8080/v1`
+- `OPENAI_API_KEY=local`
+
+Ou argumentos de linha de comando:
+```cmd
+opencode --base-url http://127.0.0.1:8080/v1 --model <modelo_local>
+```
+
+### Modo Groq
+Variáveis de ambiente:
+- `OPENAI_BASE_URL=https://api.groq.com/openai/v1`
+- `OPENAI_API_KEY=$GROQ_API_KEY`
+- `GROQ_API_KEY=$GROQ_API_KEY`
+
+Ou argumentos de linha de comando:
+```cmd
+opencode --base-url https://api.groq.com/openai/v1 --model <modelo_groq>
+```

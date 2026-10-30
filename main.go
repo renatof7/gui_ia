@@ -10,6 +10,7 @@ import (
 
 	"ssdai/internal/calibrar"
 	"ssdai/internal/estimar"
+	"ssdai/internal/iniciar"
 	"ssdai/internal/perfil"
 )
 
@@ -46,6 +47,8 @@ func executar(args []string) error {
 		return executarCalibrar(subArgs, debug)
 	case "estimar":
 		return executarEstimar(subArgs, debug)
+	case "iniciar":
+		return executarIniciar(subArgs, debug)
 	case "ajuda", "-h", "--help":
 		mostrarAjuda()
 		return nil
@@ -60,6 +63,7 @@ func mostrarAjuda() {
 	fmt.Println("Uso:")
 	fmt.Println("  ssdai calibrar [opções]   Mede a velocidade do llama-server e da Groq")
 	fmt.Println("  ssdai estimar [opções]    Estima o tempo de uma tarefa em cada modo")
+	fmt.Println("  ssdai iniciar [opções]    Abre menu de decisão e executa o OpenCode")
 	fmt.Println("  ssdai ajuda               Exibe esta mensagem de ajuda")
 	fmt.Println()
 	fmt.Println("Opções de calibração:")
@@ -67,12 +71,19 @@ func mostrarAjuda() {
 	fmt.Println("  --modelo-local NOME       Modelo no llama-server")
 	fmt.Println("  --modelo-groq NOME        Modelo na Groq")
 	fmt.Println()
+	fmt.Println("Opções de iniciar:")
+	fmt.Println("  --prompt N                Tokens estimados de prompt (padrão: 1000)")
+	fmt.Println("  --saida N                 Tokens estimados de saída (padrão: 300)")
+	fmt.Println("  --rodadas N               Número de rodadas iterativas (padrão: 1)")
+	fmt.Println("  --modo local|groq         Escolhe diretamente o provedor sem menu")
+	fmt.Println()
 	fmt.Println("Opções globais:")
 	fmt.Println("  --debug                   Imprime informações detalhadas e respostas brutas das APIs")
 	fmt.Println()
 	fmt.Println("Exemplos:")
 	fmt.Println("  ssdai calibrar --tamanhos 1000,4000,8000")
 	fmt.Println("  ssdai estimar --prompt 2500 --saida 500 --rodadas 3")
+	fmt.Println("  ssdai iniciar --prompt 2000")
 }
 
 func executarCalibrar(args []string, debugGlobal bool) error {
@@ -192,4 +203,109 @@ func executarEstimar(args []string, debugGlobal bool) error {
 	}
 
 	return nil
+}
+
+func executarIniciar(args []string, debugGlobal bool) error {
+	fs := flag.NewFlagSet("iniciar", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	promptTokens := fs.Int("prompt", 1000, "Tokens estimados de prompt (entrada)")
+	genTokens := fs.Int("saida", 300, "Tokens estimados de resposta (saída)")
+	rodadas := fs.Int("rodadas", 1, "Número de rodadas/interações com o modelo")
+	modoEscolhido := fs.String("modo", "", "Escolhe o modo diretamente ('local' ou 'groq')")
+	_ = fs.Bool("debug", debugGlobal, "Ativa modo depuração")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	p, err := perfil.Carregar()
+	if err != nil {
+		return err
+	}
+
+	// 1. Apresenta a estimativa antes de perguntar ao usuário
+	resultado, err := estimar.Comparar(p, *promptTokens, *genTokens, *rodadas)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("=== ESTIMATIVA DA TAREFA ===")
+	fmt.Printf("Contexto: %d tokens | Saída: %d tokens | Rodadas: %d\n\n", resultado.PromptTokens, resultado.GenTokens, resultado.Rodadas)
+	fmt.Printf("  [1] LOCAL (%s): %s\n", p.ModeloLocal, estimar.Formatar(resultado.TempoLocal))
+
+	if resultado.AvisoLimite != nil {
+		fmt.Printf("  [2] GROQ  (%s): %s (+%s espera rate limit)\n", p.ModeloGroq, estimar.Formatar(resultado.TempoGroqTotal), estimar.Formatar(resultado.AvisoLimite.TempoEspera))
+	} else {
+		fmt.Printf("  [2] GROQ  (%s): %s\n", p.ModeloGroq, estimar.Formatar(resultado.TempoGroq))
+	}
+
+	if resultado.DiferencaVezes > 1.0 {
+		fmt.Printf("\nSugestão: %s (cerca de %.1fx mais rápido)\n", resultado.MaisRapido, resultado.DiferencaVezes)
+	}
+	fmt.Println()
+
+	// 2. Teste de conectividade com fallback automático
+	temInternet := iniciar.TestarInternet()
+	if !temInternet {
+		fmt.Println("Aviso: Sem conexão com a internet detectada.")
+		fmt.Println("-> Ativando fallback automático para modo LOCAL.")
+		*modoEscolhido = "local"
+	}
+
+	// 3. Seleção do modo (interativa ou por flag)
+	modo := strings.ToUpper(strings.TrimSpace(*modoEscolhido))
+	if modo == "" {
+		fmt.Print("Escolha o modo de execução: [1] Local  [2] Groq (Enter para sugerido): ")
+		var entrada string
+		_, _ = fmt.Scanln(&entrada)
+		entrada = strings.TrimSpace(entrada)
+
+		switch entrada {
+		case "1", "local", "LOCAL":
+			modo = "LOCAL"
+		case "2", "groq", "GROQ":
+			modo = "GROQ"
+		case "":
+			modo = resultado.MaisRapido
+		default:
+			return fmt.Errorf("opção inválida: %q", entrada)
+		}
+	}
+
+	if modo == "1" {
+		modo = "LOCAL"
+	} else if modo == "2" {
+		modo = "GROQ"
+	}
+
+	// 4. Execução do provedor selecionado
+	ctx := context.Background()
+	var procLlama *iniciar.GerenciadorProcesso
+
+	if modo == "LOCAL" {
+		// Se o llama-server não responder, inicia bin\llama-server.exe como filho
+		gerenciador, err := iniciar.IniciarLlamaServerSeNecessario(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("falha ao preparar llama-server local: %w", err)
+		}
+		procLlama = gerenciador
+		defer procLlama.Encerrar()
+
+		// Executa OpenCode apontando para localhost
+		return iniciar.IniciarOpenCode(ctx, "LOCAL", p.ModeloLocal)
+	} else if modo == "GROQ" {
+		// Modo Groq: exige chave de API
+		apiKey := os.Getenv("GROQ_API_KEY")
+		if apiKey == "" {
+			return fmt.Errorf("chave da API do Groq ausente: defina a variável de ambiente GROQ_API_KEY")
+		}
+		if !temInternet {
+			return fmt.Errorf("impossível usar modo Groq sem acesso à internet")
+		}
+
+		return iniciar.IniciarOpenCode(ctx, "GROQ", p.ModeloGroq)
+	}
+
+	return fmt.Errorf("modo desconhecido: %s", modo)
 }
