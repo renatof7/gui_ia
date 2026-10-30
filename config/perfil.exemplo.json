@@ -1,0 +1,32 @@
+{
+  "data_calibracao": "2026-10-30 09:00:00",
+  "modelo_local": "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
+  "modelo_groq": "llama-3.3-70b-versatile",
+  "local_prompt_tokens_sec": 24.5,
+  "local_gen_tokens_sec": 11.8,
+  "groq_prompt_tokens_sec": 480.0,
+  "groq_gen_tokens_sec": 280.0,
+  "pontos": [
+    {
+      "tamanho_contexto": 1000,
+      "local_prompt_tokens_sec": 38.0,
+      "local_gen_tokens_sec": 12.5,
+      "groq_prompt_tokens_sec": 500.0,
+      "groq_gen_tokens_sec": 285.0
+    },
+    {
+      "tamanho_contexto": 4000,
+      "local_prompt_tokens_sec": 21.0,
+      "local_gen_tokens_sec": 11.8,
+      "groq_prompt_tokens_sec": 480.0,
+      "groq_gen_tokens_sec": 280.0
+    },
+    {
+      "tamanho_contexto": 8000,
+      "local_prompt_tokens_sec": 12.5,
+      "local_gen_tokens_sec": 11.2,
+      "groq_prompt_tokens_sec": 450.0,
+      "groq_gen_tokens_sec": 275.0
+    }
+  ]
+}
