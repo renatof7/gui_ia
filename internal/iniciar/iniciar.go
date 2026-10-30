@@ -201,7 +201,7 @@ func IniciarOpenCode(ctx context.Context, modo string, modelo string) error {
 		baseURL = "https://api.groq.com/openai/v1"
 	}
 
-	cmd := exec.CommandContext(ctx, caminhoOpenCode, "--base-url", baseURL, "--model", modelo)
+	cmd := exec.CommandContext(ctx, caminhoOpenCode)
 	cmd.Dir = perfil.Raiz()
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -211,6 +211,9 @@ func IniciarOpenCode(ctx context.Context, modo string, modelo string) error {
 	env := os.Environ()
 	env = append(env, "OPENAI_BASE_URL="+baseURL)
 	env = append(env, "OPENAI_API_KEY="+apiKey)
+	if modelo != "" {
+		env = append(env, "OPENAI_MODEL="+modelo)
+	}
 	if modo == "GROQ" {
 		env = append(env, "GROQ_API_KEY="+apiKey)
 	}
