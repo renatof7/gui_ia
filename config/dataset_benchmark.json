@@ -1,0 +1,47 @@
+[
+  {
+    "id_tarefa": "t01_extracao_json",
+    "tipo": "extracao_transformacao",
+    "prompt": "Extraia os dados do cliente 'João Silva, email joao@empresa.com.br, plano PRO' e retorne exclusivamente um JSON contendo as chaves nome, email e plano.",
+    "contexto_tokens": 220,
+    "max_tokens_saida": 80,
+    "assercoes": {
+      "termos_obrigatorios": ["nome", "email", "plano"],
+      "exigir_json_valido": true,
+      "tamanho_minimo_caracteres": 20
+    }
+  },
+  {
+    "id_tarefa": "t02_bugfix_nil_pointer",
+    "tipo": "bugfix",
+    "prompt": "Corrija o bug de nil pointer dereference na função Go: func ObterNome(u *Usuario) string { return u.Nome }. Explique a verificação if u == nil.",
+    "contexto_tokens": 320,
+    "max_tokens_saida": 120,
+    "assercoes": {
+      "termos_obrigatorios": ["nil", "return"],
+      "tamanho_minimo_caracteres": 25
+    }
+  },
+  {
+    "id_tarefa": "t03_refactor_planejamento",
+    "tipo": "refactor",
+    "prompt": "Elabore um planejamento passo a passo em etapas para refatorar um monolito em arquitetura modular Go usando interfaces, uso de ferramenta de lint e testes unitários.",
+    "contexto_tokens": 1650,
+    "max_tokens_saida": 180,
+    "assercoes": {
+      "termos_obrigatorios": ["interface", "teste"],
+      "tamanho_minimo_caracteres": 40
+    }
+  },
+  {
+    "id_tarefa": "t04_uso_ferramentas_agente",
+    "tipo": "uso_ferramentas",
+    "prompt": "Você é um agente com acesso à ferramenta executar_consulta_sql(query). Planeje em etapas a investigação de lentidão na tabela pedidos e gere um JSON com a chamada da ferramenta.",
+    "contexto_tokens": 1800,
+    "max_tokens_saida": 160,
+    "assercoes": {
+      "termos_obrigatorios": ["pedidos"],
+      "tamanho_minimo_caracteres": 30
+    }
+  }
+]

@@ -16,8 +16,13 @@ param (
 
 $ErrorActionPreference = "Stop"
 
-# Localizar o compilador Go (do sistema ou instalado no ambiente portátil)
-$goCmd = Get-Command "go" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
+# Localizar o compilador Go (prioriza a instalação oficial do sistema para evitar bloqueio do Smart App Control)
+$systemGo = "C:\Program Files\Go\bin\go.exe"
+if (Test-Path $systemGo) {
+    $goCmd = $systemGo
+} else {
+    $goCmd = Get-Command "go" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue
+}
 if (-not $goCmd) {
     $portableGo = Join-Path $PSScriptRoot ".tools\go\bin\go.exe"
     if (Test-Path $portableGo) {
@@ -71,8 +76,15 @@ function Compilar-Binario {
 try {
     if ($Target -eq 'all' -or $Target -eq 'windows') {
         Compilar-Binario -GoOS "windows" -GoArch "amd64" -OutputName "ssdai-windows-amd64.exe"
-        # Copia padrão para uso local direto
-        Copy-Item (Join-Path $binDir "ssdai-windows-amd64.exe") (Join-Path $binDir "ssdai.exe") -Force
+        # Copia padrão para uso local direto (renomeia se estiver em execução no Windows)
+        $destExe = Join-Path $binDir "ssdai.exe"
+        $oldExe = Join-Path $binDir "ssdai.old.exe"
+        if (Test-Path $destExe) {
+            Remove-Item $oldExe -Force -ErrorAction SilentlyContinue
+            Move-Item $destExe $oldExe -Force -ErrorAction SilentlyContinue
+        }
+        Copy-Item (Join-Path $binDir "ssdai-windows-amd64.exe") $destExe -Force
+        Remove-Item $oldExe -Force -ErrorAction SilentlyContinue
     }
 
     if ($Target -eq 'all' -or $Target -eq 'linux') {

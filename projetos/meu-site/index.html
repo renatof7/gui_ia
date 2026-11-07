@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSDAI — Portable Inference Engine</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #151d30;
+      --accent: #38bdf8;
+      --accent-green: #34d399;
+      --text: #f3f4f6;
+      --text-muted: #94a3b8;
+      --border: #263352;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 2rem; }
+    .container { max-width: 900px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 2.5rem; }
+    h1 { font-size: 2.5rem; background: linear-gradient(135deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 0.5rem; }
+    p.lead { color: var(--text-muted); font-size: 1.1rem; }
+    .status-bar { display: flex; align-items: center; justify-content: space-between; background: var(--card-bg); border: 1px solid var(--border); padding: 1rem 1.5rem; border-radius: 12px; margin-bottom: 2rem; }
+    .badge { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 6px 14px; border-radius: 20px; font-size: 0.9rem; }
+    .badge-online { background: rgba(52, 211, 153, 0.15); color: var(--accent-green); border: 1px solid rgba(52, 211, 153, 0.3); }
+    .badge-offline { background: rgba(248, 113, 113, 0.15); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.3); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }
+    .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; transition: transform 0.2s; }
+    .card:hover { transform: translateY(-3px); }
+    .card h3 { margin-bottom: 0.8rem; color: var(--accent); }
+    .metric { font-size: 2rem; font-weight: bold; margin: 0.5rem 0; }
+    .btn { background: var(--accent); color: #0b0f19; font-weight: bold; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; transition: opacity 0.2s; }
+    .btn:hover { opacity: 0.9; }
+    .log-panel { background: #070a12; border: 1px solid var(--border); border-radius: 12px; padding: 1rem; font-family: monospace; font-size: 0.9rem; color: #a7f3d0; max-height: 180px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>⚡ SSD AI Assistant</h1>
+      <p class="lead">Decisor Inteligente de Inferência: CPU Local vs Groq Cloud</p>
+    </header>
+
+    <div class="status-bar">
+      <div>
+        <strong>Detector de Conectividade:</strong>
+        <span id="conn-text" style="color: var(--text-muted); margin-left: 8px;">Verificando rota...</span>
+      </div>
+      <div id="conn-badge" class="badge badge-online">● Verificando</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>💻 Modo Local (llama-server)</h3>
+        <p style="color: var(--text-muted);">Inferência 100% offline em CPU Intel Core 7</p>
+        <div class="metric" id="local-speed">21.0 <span style="font-size: 1rem; color: var(--text-muted);">t/s</span></div>
+        <p style="font-size: 0.9rem; color: var(--text-muted);">Modelo: Qwen2.5-Coder-7B-GGUF</p>
+      </div>
+
+      <div class="card">
+        <h3>☁️ Modo Groq (Cloud API)</h3>
+        <p style="color: var(--text-muted);">Aceleração de nuvem com Llama 3.3</p>
+        <div class="metric" style="color: var(--accent-green);" id="groq-speed">480.0 <span style="font-size: 1rem; color: var(--text-muted);">t/s</span></div>
+        <p style="font-size: 0.9rem; color: var(--text-muted);">Taxa: ~19x mais rápido que CPU</p>
+      </div>
+    </div>
+
+    <div style="background: var(--card-bg); border: 1px solid var(--border); border-radius: 16px; padding: 1.5rem; margin-bottom: 2rem;">
+      <h3 style="margin-bottom: 1rem;">🧪 Simulador de Decisão do ssdai</h3>
+      <div style="display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem;">
+        <label>Tamanho do Prompt:</label>
+        <input type="range" id="prompt-slider" min="500" max="8000" step="500" value="3000" style="flex: 1;">
+        <span id="slider-val" style="font-weight: bold; width: 100px;">3000 tokens</span>
+      </div>
+      <button class="btn" onclick="simularEstimativa()">Calcular com Interpolação</button>
+    </div>
+
+    <div class="log-panel" id="log">
+      > ssdai pronto no SSD portátil.<br>
+      > Carregando pontos de contexto (1000, 4000, 8000)...<br>
+      > Sistema pronto para novas tarefas!
+    </div>
+  </div>
+
+  <script>
+    function atualizarStatus() {
+      const isOnline = navigator.onLine;
+      const badge = document.getElementById('conn-badge');
+      const text = document.getElementById('conn-text');
+      if (isOnline) {
+        badge.className = 'badge badge-online';
+        badge.innerHTML = '● ONLINE (Groq Ativo)';
+        text.innerText = 'Conexão ativa com a internet';
+      } else {
+        badge.className = 'badge badge-offline';
+        badge.innerHTML = '● OFFLINE (Fallback Local)';
+        text.innerText = 'Sem internet — Modo 100% Offline ativado';
+      }
+    }
+    window.addEventListener('online', atualizarStatus);
+    window.addEventListener('offline', atualizarStatus);
+    atualizarStatus();
+
+    const slider = document.getElementById('prompt-slider');
+    const sliderVal = document.getElementById('slider-val');
+    slider.addEventListener('input', (e) => {
+      sliderVal.innerText = e.target.value + ' tokens';
+    });
+
+    function simularEstimativa() {
+      const p = parseInt(slider.value);
+      // Interpolação simples entre 1000 (38 t/s) e 8000 (12.5 t/s)
+      const localPromptSpeed = (38 - ((p - 1000) / 7000) * 25.5).toFixed(1);
+      const tempoLocal = ((p / localPromptSpeed) + (300 / 12)).toFixed(1);
+      const tempoGroq = ((p / 480) + (300 / 280)).toFixed(1);
+
+      const log = document.getElementById('log');
+      log.innerHTML += `<br>> [Estimativa] Prompt: ${p} tok | Local: ${tempoLocal}s (${localPromptSpeed} t/s) vs Groq: ${tempoGroq}s. Decisão: ${tempoGroq < tempoLocal ? 'GROQ' : 'LOCAL'}`;
+      log.scrollTop = log.scrollHeight;
+    }
+  </script>
+</body>
+</html>

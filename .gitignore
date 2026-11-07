@@ -1,5 +1,7 @@
-# Binários compilados e pastas de ferramentas
+# Binários compilados, modelos GGUF e pastas de ferramentas
 bin/
+models/
+*.gguf
 *.exe
 ssdai
 .tools/
@@ -7,6 +9,7 @@ ssdai
 # Arquivos de dados de usuário e estado da máquina
 config/perfil.json
 config/historico.jsonl
+config/resultados_benchmark.jsonl
 *.tmp
 
 # Credenciais e segredos locais (nunca comitar chaves)

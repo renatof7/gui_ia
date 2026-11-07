@@ -5,15 +5,20 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"ssdai/internal/benchmark"
 	"ssdai/internal/calibrar"
 	"ssdai/internal/estimar"
 	"ssdai/internal/iniciar"
 	"ssdai/internal/perfil"
+	"ssdai/internal/proxy"
+	"ssdai/internal/router"
 )
 
 func main() {
@@ -53,6 +58,12 @@ func executar(args []string) error {
 		return executarIniciar(subArgs, debug)
 	case "registrar":
 		return executarRegistrar(subArgs, debug)
+	case "rotear":
+		return executarRotear(subArgs, debug)
+	case "proxy":
+		return executarProxy(subArgs, debug)
+	case "benchmark":
+		return executarBenchmark(subArgs, debug)
 	case "ajuda", "-h", "--help":
 		mostrarAjuda()
 		return nil
@@ -69,6 +80,9 @@ func mostrarAjuda() {
 	fmt.Println("  ssdai estimar [opções]    Estima o tempo de uma tarefa em cada modo")
 	fmt.Println("  ssdai iniciar [opções]    Abre menu de decisão e executa o OpenCode")
 	fmt.Println("  ssdai registrar [opções]  Registra o tempo real de uma tarefa no histórico")
+	fmt.Println("  ssdai rotear [opções]     Decide o roteamento (local|nuvem|heuristico|icl)")
+	fmt.Println("  ssdai proxy [opções]      Inicia o Proxy HTTP OpenAI-Compatible com roteador dinâmico")
+	fmt.Println("  ssdai benchmark [opções]  Executa o motor de benchmark experimental (condições 1..4)")
 	fmt.Println("  ssdai ajuda               Exibe esta mensagem de ajuda")
 	fmt.Println()
 	fmt.Println("Opções de calibração:")
@@ -468,5 +482,146 @@ func executarRegistrar(args []string, debugGlobal bool) error {
 		}
 	}
 
+	return nil
+}
+
+func executarRotear(args []string, debugGlobal bool) error {
+	fs := flag.NewFlagSet("rotear", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	politica := fs.String("politica", router.PoliticaHeuristica, "Política de roteamento: local, nuvem, heuristico ou icl")
+	tarefa := fs.String("tarefa", "", "Descrição/prompt da tarefa agêntica a rotear")
+	tokens := fs.Int("tokens", 500, "Estimativa de tokens de contexto da tarefa")
+	urlRoteador := fs.String("url-roteador", "", "URL opcional do servidor para política ICL")
+	_ = fs.Bool("debug", debugGlobal, "Ativa depuração")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	textoTarefa := strings.TrimSpace(*tarefa)
+	if textoTarefa == "" && fs.NArg() > 0 {
+		textoTarefa = strings.Join(fs.Args(), " ")
+	}
+	if textoTarefa == "" {
+		textoTarefa = "Tarefa padrão de avaliação de roteamento"
+	}
+
+	ctx := context.Background()
+
+	// Se a política for ICL e apontar para o llama-server local padrão, garante que esteja rodando
+	polNorm := strings.ToLower(strings.TrimSpace(*politica))
+	if (polNorm == router.PoliticaICL || polNorm == "4") && *urlRoteador == "" {
+		gerenciador, err := iniciar.IniciarLlamaServerSeNecessario(ctx, nil)
+		if err == nil && gerenciador != nil {
+			defer gerenciador.Encerrar()
+		}
+	}
+
+	heuristicoFallback := router.NovoRoteadorHeuristico(router.OpcoesHeuristicas{})
+	r, err := router.NovoRouter(*politica, router.ConfigRouter{
+		ICL: router.OpcoesICL{
+			URLRoteador:    *urlRoteador,
+			FallbackRouter: heuristicoFallback,
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	decisao, err := r.Decidir(ctx, textoTarefa, *tokens)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println("=== DECISÃO DE ROTEAMENTO ===")
+	fmt.Printf("Política:     %s\n", strings.ToUpper(polNorm))
+	fmt.Printf("Destino:      %s\n", strings.ToUpper(decisao.Destino))
+	fmt.Printf("Confiança:    %.2f\n", decisao.Confianca)
+	fmt.Printf("Latência:     %d ms\n", decisao.LatenciaMS)
+	fmt.Printf("Tokens gasto: %d\n", decisao.TokensGasto)
+	fmt.Printf("Motivo:       %s\n", decisao.Motivo)
+
+	return nil
+}
+
+func executarProxy(args []string, debugGlobal bool) error {
+	fs := flag.NewFlagSet("proxy", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	endereco := fs.String("endereco", proxy.EnderecoPadraoProxy, "Endereço local de escuta (ex: 127.0.0.1:8088)")
+	condicao := fs.String("condicao", "3", "Condição experimental: 1 (Local), 2 (Nuvem), 3 (Regras), 4 (ICL)")
+	urlLocal := fs.String("url-local", proxy.URLLocalChatPadrao, "URL de chat/completions do llama-server")
+	urlNuvem := fs.String("url-nuvem", proxy.URLGroqChatPadrao, "URL de chat/completions da nuvem (Groq)")
+	_ = fs.Bool("debug", debugGlobal, "Ativa depuração")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Se a condição puder usar o llama-server local (1, 3 ou 4), garante que esteja ativo
+	condID, _, err := proxy.NormalizarCondicao(*condicao)
+	if err != nil {
+		return err
+	}
+	if condID != "2" {
+		if _, errL := iniciar.IniciarLlamaServerSeNecessario(ctx, nil); errL != nil {
+			fmt.Fprintf(os.Stderr, "[PROXY] Aviso ao iniciar llama-server: %v\n", errL)
+		}
+	}
+
+	srv, err := proxy.NovoServidorProxy(proxy.ConfigProxy{
+		Endereco: *endereco,
+		Condicao: condID,
+		URLLocal: *urlLocal,
+		URLNuvem: *urlNuvem,
+	})
+	if err != nil {
+		return err
+	}
+
+	return srv.Iniciar(ctx)
+}
+
+func executarBenchmark(args []string, debugGlobal bool) error {
+	fs := flag.NewFlagSet("benchmark", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+
+	dataset := fs.String("dataset", "", "Caminho para o arquivo JSON de tarefas (padrão: config/dataset_benchmark.json)")
+	condicao := fs.String("condicao", "all", "Condição experimental: 1, 2, 3, 4 ou all")
+	saida := fs.String("saida", filepath.Join(perfil.Raiz(), "config", "resultados_benchmark.jsonl"), "Arquivo .jsonl de saída dos resultados")
+	urlLocal := fs.String("url-local", "http://127.0.0.1:8080/completion", "Endpoint do llama-server local")
+	urlNuvem := fs.String("url-nuvem", "https://api.groq.com/openai/v1/chat/completions", "Endpoint da nuvem Groq")
+	_ = fs.Bool("debug", debugGlobal, "Ativa depuração")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+
+	// Garante llama-server ativo se o benchmark incluir condições locais/híbridas e apontar para localhost
+	if strings.Contains(*urlLocal, "127.0.0.1") || strings.Contains(*urlLocal, "localhost") {
+		gerenciador, errL := iniciar.IniciarLlamaServerSeNecessario(ctx, nil)
+		if errL == nil && gerenciador != nil {
+			defer gerenciador.Encerrar()
+		}
+	}
+
+	resultados, err := benchmark.ExecutarBenchmark(ctx, benchmark.OpcoesBenchmark{
+		CaminhoDataset: *dataset,
+		Condicao:       *condicao,
+		CaminhoSaida:   *saida,
+		URLLocal:       *urlLocal,
+		URLNuvem:       *urlNuvem,
+	})
+	if err != nil {
+		return err
+	}
+
+	fmt.Printf("\nBenchmark concluído (%d execuções)! Resultados gravados em: %s\n", len(resultados), *saida)
 	return nil
 }

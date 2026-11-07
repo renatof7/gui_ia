@@ -1,7 +1,7 @@
 # ssdai — Assistente Portátil de Decisão de Inferência (Local vs Groq)
 
-[![CI](https://github.com/usuario/ssdai/actions/workflows/ci.yml/badge.svg)](https://github.com/usuario/ssdai/actions/workflows/ci.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/usuario/ssdai)](https://goreportcard.com/report/github.com/usuario/ssdai)
+[![CI](https://github.com/renatof7/gui_ia/actions/workflows/ci.yml/badge.svg)](https://github.com/renatof7/gui_ia/actions/workflows/ci.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/renatof7/gui_ia)](https://goreportcard.com/report/github.com/renatof7/gui_ia)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Go 1.21+](https://img.shields.io/badge/Go-1.21%2B-00ADD8?logo=go)](https://golang.org)
 
@@ -71,6 +71,9 @@ flowchart TD
 - [`internal/calibrar`](internal/calibrar/): Benchmarks empíricos contra o `llama-server` e Groq. Suporta múltiplos pontos de contexto (ex: 1000, 4000, 8000 tokens) e captura de cabeçalhos HTTP de Rate Limit (`x-ratelimit-*`).
 - [`internal/estimar`](internal/estimar/): Algoritmo de interpolação linear para degradação de contexto em CPU, modelo probabilístico de rodadas em agentes de código, cálculo de penalidade por Rate Limit do Groq e ajuste baseado no histórico.
 - [`internal/iniciar`](internal/iniciar/): Teste de conectividade com timeout curto, orquestração de subprocesso para o `llama-server` com polling de endpoint de `/health`, captura de sinais de encerramento (`SIGINT`/`SIGTERM`) e invocação do OpenCode com provider e modelo injetados.
+- [`internal/router`](internal/router/): Motor de decisão para as **4 condições experimentais do Mestrado**: (1) Local Exclusivo, (2) Nuvem Exclusiva, (3) Regras Heurísticas Predefinidas (t/s + TPM + complexidade léxica) e (4) Roteamento Dinâmico Orientado por *In-Context Learning* (ICL) com demonstrações *few-shot* de `config/icl_exemplos.json`.
+- [`internal/proxy`](internal/proxy/): Servidor Proxy HTTP compatível com a API OpenAI (`127.0.0.1:8088/v1/chat/completions`) com suporte a streaming SSE (`text/event-stream`) e resposta buffered, interceptando chamadas do OpenCode e despachando de forma transparente conforme a condição experimental ativa (`--condicao 1|2|3|4`).
+- [`internal/benchmark`](internal/benchmark/): Motor automatizado de avaliação experimental sobre suítes reproduzíveis de tarefas (`config/dataset_benchmark.json`), verificando asserções de qualidade, calculando custo em USD, latência do roteador, latência total e gravando resultados estruturados em `.jsonl`.
 
 ---
 
@@ -257,10 +260,13 @@ Total de tarefas registradas do tipo 'bugfix': 6
 
 | Comando | Flags Principais | Descrição |
 | :--- | :--- | :--- |
-| `calibrar` | `--local-url`, `--groq-model`, `--tamanhos`, `--debug` | Mede velocidade do hardware local e da nuvem e salva `config/perfil.json`. |
+| `calibrar` | `--url-local`, `--modelo-groq`, `--tamanhos`, `--debug` | Mede velocidade do hardware local e da nuvem e salva `config/perfil.json`. |
 | `estimar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Projeta o tempo em cada modo com interpolação de contexto e histórico. |
 | `iniciar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Menu interativo de seleção de inferência, fallback e inicialização do OpenCode. |
 | `registrar` | `--tipo`, `--modo`, `--tempo`, `--prompt`, `--saida`, `--rodadas` | Salva o tempo real da tarefa em `config/historico.jsonl` para auto-ajuste. |
+| `rotear` | `--politica`, `--tarefa`, `--tokens`, `--url-roteador` | Avalia uma tarefa sob uma política (`local`, `nuvem`, `heuristico`, `icl`). |
+| `proxy` | `--endereco`, `--condicao`, `--url-local`, `--url-nuvem` | Sobe o servidor Proxy HTTP OpenAI-Compatible (`127.0.0.1:8088/v1`). |
+| `benchmark` | `--dataset`, `--condicao`, `--saida`, `--url-local`, `--url-nuvem` | Executa o benchmark científico nas condições `1`, `2`, `3`, `4` ou `all`. |
 
 ---
 

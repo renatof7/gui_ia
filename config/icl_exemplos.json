@@ -1,0 +1,34 @@
+[
+  {
+    "categoria": "interpretacao",
+    "tarefa": "Reescreva o texto a seguir em formato de lista numerada com no máximo 3 itens objetivos.",
+    "contexto_tokens": 180,
+    "destino": "local",
+    "confianca": 0.92,
+    "motivo": "interpretação de instrução direta e formatação simples em etapa única"
+  },
+  {
+    "categoria": "extracao_transformacao",
+    "tarefa": "Extraia nome, e-mail e cargo do texto abaixo e converta para um objeto JSON plano.",
+    "contexto_tokens": 350,
+    "destino": "local",
+    "confianca": 0.88,
+    "motivo": "extração e transformação estruturada curta compatível com modelo local de menor custo"
+  },
+  {
+    "categoria": "planejamento",
+    "tarefa": "Elabore um plano passo a passo de migração de banco de dados em produção com análise de riscos, rollback e validação entre etapas.",
+    "contexto_tokens": 1600,
+    "destino": "nuvem",
+    "confianca": 0.94,
+    "motivo": "planejamento multi-etapas com dependências lógicas e análise crítica exige modelo de maior capacidade"
+  },
+  {
+    "categoria": "uso_ferramentas",
+    "tarefa": "Analise os logs de erro, selecione a ferramenta de diagnóstico adequada (buscar_codigo, executar_teste ou consultar_metricas) e encadeie os argumentos JSON para isolar a falha.",
+    "contexto_tokens": 1400,
+    "destino": "nuvem",
+    "confianca": 0.91,
+    "motivo": "orquestração agêntica e uso de ferramentas em ambiente de teste requer alta precisão de raciocínio"
+  }
+]

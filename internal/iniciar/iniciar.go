@@ -102,6 +102,7 @@ func IniciarLlamaServerSeNecessario(ctx context.Context, client *http.Client) (*
 		"-c", strconv.Itoa(cfg.Contexto),
 		"--port", strconv.Itoa(cfg.Porta),
 		"--host", cfg.Host,
+		"--jinja",
 	}
 	if cfg.Threads > 0 {
 		args = append(args, "-t", strconv.Itoa(cfg.Threads))
@@ -126,7 +127,7 @@ func IniciarLlamaServerSeNecessario(ctx context.Context, client *http.Client) (*
 	// 3. Aguarda o servidor ficar pronto (health check com polling rápido)
 	fmt.Print("Aguardando carregamento do modelo no llama-server")
 	pronto := false
-	tentativasMax := 60 // até 30 segundos (500ms por ciclo)
+	tentativasMax := 120 // até 60 segundos (500ms por ciclo)
 
 	for i := 0; i < tentativasMax; i++ {
 		select {
