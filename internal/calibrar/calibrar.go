@@ -92,9 +92,10 @@ func GerarPrompt(tamanhoTokens int) string {
 		tamanhoTokens = 50
 	}
 
+	// Usamos termos curtos de código (1 palavra ≈ 1 token em modelos de código BPE)
 	palavrasBase := []string{
-		"desenvolvimento", "software", "desempenho", "algoritmo", "memoria",
-		"processamento", "analise", "funcao", "compilador", "otimizacao",
+		"func", "type", "var", "int", "err",
+		"nil", "for", "map", "len", "ret",
 	}
 
 	var sb strings.Builder
@@ -155,9 +156,10 @@ func CalibrarLocal(ctx context.Context, opts OpcoesCalibracao) (*ResultadoCalibr
 	}
 
 	payload := map[string]interface{}{
-		"prompt":      prompt,
-		"n_predict":   nPredict,
-		"temperature": 0.0,
+		"prompt":       prompt,
+		"n_predict":    nPredict,
+		"temperature":  0.0,
+		"cache_prompt": false,
 	}
 
 	bodyBytes, err := json.Marshal(payload)
@@ -358,6 +360,15 @@ func ExecutarCalibracao(ctx context.Context, opts OpcoesCalibracao) (*perfil.Per
 		}
 	}
 
+	// Carrega perfil anterior caso exista para preservar métricas Groq se GROQ_API_KEY estiver ausente
+	perfilAntigo, _ := perfil.Carregar()
+	groqPromptRef := 480.0
+	groqGenRef := 280.0
+	if perfilAntigo != nil && perfilAntigo.GroqPromptTokensSec > 0 && perfilAntigo.GroqGenTokensSec > 0 {
+		groqPromptRef = perfilAntigo.GroqPromptTokensSec
+		groqGenRef = perfilAntigo.GroqGenTokensSec
+	}
+
 	for _, tam := range tamanhos {
 		optsAtual := opts
 		optsAtual.TamanhoPrompt = tam
@@ -372,16 +383,25 @@ func ExecutarCalibracao(ctx context.Context, opts OpcoesCalibracao) (*perfil.Per
 		}
 		fmt.Printf("-> Local: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resLocal.PromptTokensSec, resLocal.GenTokensSec)
 
-		// 2. Calibrar Groq
-		fmt.Printf("Calibrando Groq (%s) para %d tokens...\n", modeloGroq, tam)
-		resGroq, err := CalibrarGroq(ctx, optsAtual)
-		if err != nil {
-			return nil, fmt.Errorf("erro na calibração Groq (contexto %d): %w", tam, err)
-		}
-		fmt.Printf("-> Groq: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resGroq.PromptTokensSec, resGroq.GenTokensSec)
-		if resGroq.RateLimit != nil {
-			fmt.Printf("   Rate Limit Groq restante: %s reqs | %s tokens (reset: %s)\n",
-				resGroq.RateLimit.RemainingRequests, resGroq.RateLimit.RemainingTokens, resGroq.RateLimit.ResetTokens)
+		// 2. Calibrar Groq (ou usar referência se sem chave/offline)
+		var resGroq *ResultadoCalibracao
+		if strings.TrimSpace(os.Getenv("GROQ_API_KEY")) == "" {
+			fmt.Printf("Aviso: GROQ_API_KEY ausente. Mantendo referência Groq (Prompt=%.1f tok/s | Geração=%.1f tok/s)\n", groqPromptRef, groqGenRef)
+			resGroq = &ResultadoCalibracao{
+				PromptTokensSec: groqPromptRef,
+				GenTokensSec:    groqGenRef,
+			}
+		} else {
+			fmt.Printf("Calibrando Groq (%s) para %d tokens...\n", modeloGroq, tam)
+			resGroq, err = CalibrarGroq(ctx, optsAtual)
+			if err != nil {
+				return nil, fmt.Errorf("erro na calibração Groq (contexto %d): %w", tam, err)
+			}
+			fmt.Printf("-> Groq: Prompt=%.1f tok/s | Geração=%.1f tok/s\n", resGroq.PromptTokensSec, resGroq.GenTokensSec)
+			if resGroq.RateLimit != nil {
+				fmt.Printf("   Rate Limit Groq restante: %s reqs | %s tokens (reset: %s)\n",
+					resGroq.RateLimit.RemainingRequests, resGroq.RateLimit.RemainingTokens, resGroq.RateLimit.ResetTokens)
+			}
 		}
 
 		ponto := perfil.PontoCalibracao{

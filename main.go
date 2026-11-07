@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,24 @@ func executarCalibrar(args []string, debugGlobal bool) error {
 		}
 	}
 
+	ctx := context.Background()
+
+	// Se o modelo local não foi informado por flag, lê de config/local.json
+	if *modeloLocal == calibrar.PadraoModeloLocal {
+		if cfgLocal, err := perfil.CarregarConfigLocal(); err == nil && cfgLocal.Modelo != "" {
+			*modeloLocal = filepath.Base(cfgLocal.Modelo)
+		}
+	}
+
+	// Se estiver usando a URL local padrão e o llama-server não estiver rodando, inicia automaticamente
+	if *urlLocal == calibrar.PadraoURLLocal {
+		gerenciador, err := iniciar.IniciarLlamaServerSeNecessario(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("falha ao iniciar llama-server para calibração: %w", err)
+		}
+		defer gerenciador.Encerrar()
+	}
+
 	opts := calibrar.OpcoesCalibracao{
 		URLLocal:      *urlLocal,
 		URLGroq:       *urlGroq,
@@ -142,7 +161,7 @@ func executarCalibrar(args []string, debugGlobal bool) error {
 		Debug:         *debug || debugGlobal,
 	}
 
-	p, err := calibrar.ExecutarCalibracao(context.Background(), opts)
+	p, err := calibrar.ExecutarCalibracao(ctx, opts)
 	if err != nil {
 		return err
 	}
