@@ -108,7 +108,7 @@ D:\ (ou ponto de montagem do SSD)
 │   ├── local.json                # Configuração do modelo e contexto local
 │   └── historico.jsonl           # Histórico de execuções reais
 ├── models/
-│   └── Qwen2.5-Coder-7B-Q4_K_M.gguf
+│   └── qwen2.5-coder-3b-instruct-q4_k_m.gguf
 ├── projetos/                     # Repositórios e workspaces
 └── docs/                         # Manuais e documentações offline
 ```
@@ -158,7 +158,7 @@ Executa benchmarks empíricos contra os endpoints local e da nuvem:
 **Exemplo de Saída:**
 ```text
 === Calibrando Modo Local (http://localhost:8080) ===
-Modelo: Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf
+Modelo: qwen2.5-coder-3b-instruct-q4_k_m.gguf
   [Ponto 1/3] Contexto: 1000 tokens
     Prompt: 38.45 t/s | Geracao: 11.20 t/s
   [Ponto 2/3] Contexto: 4000 tokens
@@ -167,7 +167,7 @@ Modelo: Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf
     Prompt: 12.30 t/s | Geracao: 10.40 t/s
 
 === Calibrando Modo Groq (https://api.groq.com/openai/v1) ===
-Modelo: llama-3.3-70b-versatile
+Modelo: openai/gpt-oss-20b
   Prompt: 450.20 t/s | Geracao: 285.40 t/s
   Rate Limits detectados:
     Restante de requisicoes: 14.398 req
