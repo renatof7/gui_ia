@@ -7,7 +7,7 @@
 
 A portable Go CLI designed to live on an **external SSD**, helping developers decide intelligently and predictively whether to run coding tasks with language models via **offline local inference** (`llama-server` on CPU) or **cloud inference** (Groq's high-speed API), integrated with the **OpenCode** coding agent.
 
-It routes coding-agent tasks between a local model (`qwen2.5-coder-3b-instruct`) and the cloud (`openai/gpt-oss-20b` on Groq) across 6 experimental conditions: heuristics, in-context learning (few-shot), cascade and a token-budget gate (TPM / TPD). Evaluation is reproducible: JSONL results plus a metadata sidecar with dataset hash and seed, USD cost accounting and agreement with human labels.
+It routes coding-agent tasks between a local model (`qwen2.5-coder-3b-instruct`) and the cloud (`openai/gpt-oss-20b` on Groq) across 4 experimental conditions: heuristics, in-context learning (few-shot), cascade and a token-budget gate (TPM / TPD). Evaluation is reproducible: JSONL results plus a metadata sidecar with dataset hash and seed, USD cost accounting and agreement with human labels.
 
 ---
 
@@ -73,8 +73,8 @@ flowchart TD
 - [`internal/calibrar`](internal/calibrar/): empirical benchmarks against `llama-server` and Groq. Supports multiple context points (e.g. 1000, 4000, 8000 tokens) and captures rate-limit HTTP headers (`x-ratelimit-*`).
 - [`internal/estimar`](internal/estimar/): linear interpolation for CPU context degradation, a probabilistic model of coding-agent rounds, Groq rate-limit wait penalties and history-based adjustment.
 - [`internal/iniciar`](internal/iniciar/): connectivity test with a short timeout, subprocess orchestration for `llama-server` with `/health` endpoint polling, graceful shutdown on `SIGINT`/`SIGTERM`, and launching OpenCode with the provider and model injected.
-- [`internal/router`](internal/router/): decision engine across the **6 experimental conditions**: (1) local-only, (2) cloud-only, (3) predefined heuristic rules (t/s + TPM + lexical complexity), (4) dynamic in-context learning (ICL) routing with few-shot demonstrations from `config/icl_exemplos.json`, (5) cascade, and (6) a token-budget gate (TPM / TPD).
-- [`internal/proxy`](internal/proxy/): OpenAI-compatible HTTP proxy server (`127.0.0.1:8088/v1/chat/completions`) with SSE streaming (`text/event-stream`) and buffered responses, intercepting OpenCode calls and dispatching them transparently according to the active experimental condition (`--condicao`).
+- [`internal/router`](internal/router/): decision engine across the **4 experimental conditions**: (1) local-only, (2) cloud-only, (3) predefined heuristic rules (t/s + TPM + lexical complexity), (4) dynamic in-context learning (ICL) routing with few-shot demonstrations from `config/icl_exemplos.json`.
+- [`internal/proxy`](internal/proxy/): OpenAI-compatible HTTP proxy server (`127.0.0.1:8088/v1/chat/completions`) with SSE streaming (`text/event-stream`) and buffered responses, intercepting OpenCode calls and dispatching them transparently according to the active experimental condition (`--condicao 1|2|3|4`).
 - [`internal/benchmark`](internal/benchmark/): automated experimental evaluation engine over reproducible task suites (`config/dataset_benchmark.json`), checking quality assertions, calculating USD cost, router latency and total latency, and writing structured results to `.jsonl`.
 
 ---
@@ -262,7 +262,7 @@ Total de tarefas registradas do tipo 'bugfix': 6
 | `registrar` | `--tipo`, `--modo`, `--tempo`, `--prompt`, `--saida`, `--rodadas` | Saves the task's real time in `config/historico.jsonl` for self-adjustment. |
 | `rotear` | `--politica`, `--tarefa`, `--tokens`, `--url-roteador` | Evaluates a task under a policy (`local`, `nuvem`, `heuristico`, `icl`). |
 | `proxy` | `--endereco`, `--condicao`, `--url-local`, `--url-nuvem` | Starts the OpenAI-compatible HTTP proxy server (`127.0.0.1:8088/v1`). |
-| `benchmark` | `--dataset`, `--condicao`, `--saida`, `--url-local`, `--url-nuvem` | Runs the benchmark across the experimental conditions and writes JSONL results. |
+| `benchmark` | `--dataset`, `--condicao`, `--saida`, `--url-local`, `--url-nuvem` | Runs the benchmark across conditions `1`, `2`, `3`, `4` or `all` and writes JSONL results. |
 
 ---
 
