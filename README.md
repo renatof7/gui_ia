@@ -1,135 +1,131 @@
-# ssdai — Assistente Portátil de Decisão de Inferência (Local vs Groq)
+# ssdai — Portable LLM Inference Decision Assistant (Local vs Cloud)
 
 [![CI](https://github.com/renatof7/gui_ia/actions/workflows/ci.yml/badge.svg)](https://github.com/renatof7/gui_ia/actions/workflows/ci.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/renatof7/gui_ia)](https://goreportcard.com/report/github.com/renatof7/gui_ia)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Go 1.21+](https://img.shields.io/badge/Go-1.21%2B-00ADD8?logo=go)](https://golang.org)
 
-CLI portátil em Go projetado para residir em um **SSD externo**, auxiliando desenvolvedores a decidirem de forma inteligente e preditiva entre executar tarefas de código com modelos de linguagem via **inferência local offline** (`llama-server` em CPU) ou **inferência em nuvem** (API de alta velocidade do Groq) integradas ao agente de código **OpenCode**.
+A portable Go CLI designed to live on an **external SSD**, helping developers decide intelligently and predictively whether to run coding tasks with language models via **offline local inference** (`llama-server` on CPU) or **cloud inference** (Groq's high-speed API), integrated with the **OpenCode** coding agent.
+
+It routes coding-agent tasks between a local model (`qwen2.5-coder-3b-instruct`) and the cloud (`openai/gpt-oss-20b` on Groq) across 6 experimental conditions: heuristics, in-context learning (few-shot), cascade and a token-budget gate (TPM / TPD). Evaluation is reproducible: JSONL results plus a metadata sidecar with dataset hash and seed, USD cost accounting and agreement with human labels.
 
 ---
 
-## Sumário
-- [Por que o ssdai existe?](#por-que-o-ssdai-existe)
-- [Arquitetura do Sistema](#arquitetura-do-sistema)
-- [Decisões de Design e Engenharia](#decisões-de-design-e-engenharia)
-- [Estrutura do Diretório Portátil](#estrutura-do-diretório-portátil)
-- [Instalação e Compilação Multi-Plataforma](#instalação-e-compilação-multi-plataforma)
-- [Guia de Uso e Exemplos de Saída](#guia-de-uso-e-exemplos-de-saída)
-  - [1. Calibração de Hardware (`calibrar`)](#1-calibração-de-hardware-calibrar)
-  - [2. Estimativa de Tempo (`estimar`)](#2-estimativa-de-tempo-estimar)
-  - [3. Inicialização e Decisão Interativa (`iniciar`)](#3-inicialização-e-decisão-interativa-iniciar)
-  - [4. Registro e Aprendizado Contínuo (`registrar`)](#4-registro-e-aprendizado-contínuo-registrar)
-- [Referência Completa de Comandos](#referência-completa-de-comandos)
-- [Garantia de Qualidade e Testes](#garantia-de-qualidade-e-testes)
-- [Licença](#licença)
+## Contents
+- [Why ssdai exists](#why-ssdai-exists)
+- [System architecture](#system-architecture)
+- [Design and engineering decisions](#design-and-engineering-decisions)
+- [Portable directory structure](#portable-directory-structure)
+- [Installation and multi-platform build](#installation-and-multi-platform-build)
+- [Usage guide and sample output](#usage-guide-and-sample-output)
+  - [1. Hardware calibration (`calibrar`)](#1-hardware-calibration-calibrar)
+  - [2. Time estimation (`estimar`)](#2-time-estimation-estimar)
+  - [3. Startup and interactive decision (`iniciar`)](#3-startup-and-interactive-decision-iniciar)
+  - [4. Recording and continuous learning (`registrar`)](#4-recording-and-continuous-learning-registrar)
+- [Full command reference](#full-command-reference)
+- [Quality assurance and tests](#quality-assurance-and-tests)
+- [License](#license)
 
 ---
 
-## Por que o ssdai existe?
+## Why ssdai exists
 
-Em setups de desenvolvimento itinerantes — como um notebook moderno com CPU rápida (ex: Intel Core Ultra 7 240H com 16 GB RAM) sem GPU dedicada —, a execução local de LLMs pesados via CPU enfrenta um gargalo clássico: **a velocidade de processamento de contexto (Prompt t/s) degrada drasticamente conforme o tamanho do prompt cresce**.
+In itinerant development setups — such as a modern laptop with a fast CPU (e.g. Intel Core Ultra 7 240H with 16 GB RAM) and no dedicated GPU — running heavy LLMs locally on CPU hits a classic bottleneck: **prompt-processing speed (Prompt t/s) degrades sharply as prompt size grows**.
 
-Por outro lado, o uso de APIs ultrarrápidas na nuvem (Groq) oferece centenas de tokens por segundo, mas depende de conexão ativa com a internet e está sujeito a limites rigorosos de requisições e tokens por minuto (Rate Limits).
+Cloud APIs (Groq), on the other hand, offer hundreds of tokens per second, but depend on an active internet connection and are subject to strict request and token-per-minute rate limits.
 
-O `ssdai` resolve esse dilema:
-1. **Mede o comportamento real do hardware** em múltiplos tamanhos de contexto (interpolação linear de Prompt t/s e Eval t/s).
-2. **Calcula o tempo esperado de cada modo** antes de disparar o agente, alertando caso a tarefa estoure as quotas de tokens/minuto da API e necessite de tempo de espera.
-3. **Oferece fallback automático** para modo offline se não houver internet.
-4. **Gerencia o ciclo de vida do servidor local** (`llama-server`), iniciando o binário sob demanda e finalizando-o de forma limpa.
-5. **Aprende com o histórico**: armazena métricas reais de tarefas passadas (`bugfix`, `feature`, `refactor`) e ajusta automaticamente as próximas projeções.
+`ssdai` resolves this dilemma:
+1. **Measures the hardware's real behavior** across multiple context sizes (linear interpolation of Prompt t/s and Eval t/s).
+2. **Calculates the expected time of each mode** before launching the agent, warning if the task would exceed the API's tokens-per-minute quotas and need waiting time.
+3. **Offers automatic fallback** to offline mode when there is no internet.
+4. **Manages the local server lifecycle** (`llama-server`), starting the binary on demand and shutting it down cleanly.
+5. **Learns from history**: it stores real metrics from past tasks (`bugfix`, `feature`, `refactor`) and automatically adjusts future projections.
 
 ---
 
-## Arquitetura do Sistema
+## System architecture
 
 ```mermaid
 flowchart TD
-    subgraph SSD["SSD Externo Portátil"]
+    subgraph SSD["Portable External SSD"]
         CLI["CLI ssdai (main.go)"]
         CONF["config/perfil.json\nconfig/limites.json\nconfig/historico.jsonl"]
         MODELS["models/*.gguf"]
         BIN["bin/llama-server.exe\nbin/opencode.exe"]
     end
 
-    subgraph Modos["Ambientes de Execução"]
-        LOCAL["Modo Local (Offline)\nllama-server em CPU"]
-        ONLINE["Modo Nuvem (Online)\nGroq API"]
+    subgraph Modes["Execution Environments"]
+        LOCAL["Local Mode (Offline)\nllama-server on CPU"]
+        ONLINE["Cloud Mode (Online)\nGroq API"]
     end
 
-    CLI -->|Lê/Grava Atomicamente| CONF
-    CLI -->|Inicia subprocesso sob demanda| BIN
-    BIN -->|Carrega pesos| MODELS
-    CLI -->|Benchmark & Execução| LOCAL
+    CLI -->|Reads/Writes Atomically| CONF
+    CLI -->|Starts subprocess on demand| BIN
+    BIN -->|Loads weights| MODELS
+    CLI -->|Benchmark & Execution| LOCAL
     CLI -->|Benchmark & Rate Limits| ONLINE
-    CLI -->|Abre agente configurado| AGENT["OpenCode Agent"]
+    CLI -->|Opens configured agent| AGENT["OpenCode Agent"]
 ```
 
-### Divisão de Pacotes Internos
+### Internal package layout
 
-- [`internal/perfil`](internal/perfil/): Gestão de caminhos relativos ao executável (`perfil.Raiz()`), leitura e persistência atômica via arquivo temporário + renomeação para `config/perfil.json` e `config/historico.jsonl`, além do algoritmo estatístico de ajuste histórico.
-- [`internal/calibrar`](internal/calibrar/): Benchmarks empíricos contra o `llama-server` e Groq. Suporta múltiplos pontos de contexto (ex: 1000, 4000, 8000 tokens) e captura de cabeçalhos HTTP de Rate Limit (`x-ratelimit-*`).
-- [`internal/estimar`](internal/estimar/): Algoritmo de interpolação linear para degradação de contexto em CPU, modelo probabilístico de rodadas em agentes de código, cálculo de penalidade por Rate Limit do Groq e ajuste baseado no histórico.
-- [`internal/iniciar`](internal/iniciar/): Teste de conectividade com timeout curto, orquestração de subprocesso para o `llama-server` com polling de endpoint de `/health`, captura de sinais de encerramento (`SIGINT`/`SIGTERM`) e invocação do OpenCode com provider e modelo injetados.
-- [`internal/router`](internal/router/): Motor de decisão para as **4 condições experimentais do Mestrado**: (1) Local Exclusivo, (2) Nuvem Exclusiva, (3) Regras Heurísticas Predefinidas (t/s + TPM + complexidade léxica) e (4) Roteamento Dinâmico Orientado por *In-Context Learning* (ICL) com demonstrações *few-shot* de `config/icl_exemplos.json`.
-- [`internal/proxy`](internal/proxy/): Servidor Proxy HTTP compatível com a API OpenAI (`127.0.0.1:8088/v1/chat/completions`) com suporte a streaming SSE (`text/event-stream`) e resposta buffered, interceptando chamadas do OpenCode e despachando de forma transparente conforme a condição experimental ativa (`--condicao 1|2|3|4`).
-- [`internal/benchmark`](internal/benchmark/): Motor automatizado de avaliação experimental sobre suítes reproduzíveis de tarefas (`config/dataset_benchmark.json`), verificando asserções de qualidade, calculando custo em USD, latência do roteador, latência total e gravando resultados estruturados em `.jsonl`.
-
----
-
-## Decisões de Design e Engenharia
-
-1. **Zero Dependências Externas (Go Puro 1.21+)**:
-   Todo o projeto utiliza exclusivamente a biblioteca padrão do Go (`net/http`, `os/exec`, `encoding/json`, `sync`, etc.). Não há dependências em `vendor/`, `go.sum` pesado ou riscos de quebra de cadeia de suprimentos.
-2. **100% Portátil e Agnóstico à Letra de Unidade**:
-   Em sistemas operacionais como o Windows, a letra do drive externo muda constantemente (`D:`, `E:`, `F:`). O `ssdai` resolve dinamicamente seu diretório raiz inspecionando o caminho de seu próprio executável (`os.Executable()`), com suporte a sobrescrita via variável de ambiente `SSDAI_RAIZ`.
-3. **Resiliência a Falhas de Energia (Escrita Atômica)**:
-   Dispositivos de armazenamento removíveis estão sujeitos a desconexões acidentais. Todas as operações de escrita (`perfil.json`, `historico.jsonl`) utilizam o padrão de gravação em arquivo temporário com `fsync` seguido de substituição atômica (`os.Rename`), prevenindo corrupção de arquivos.
-4. **Isolamento Estrito de Segredos**:
-   A chave de API (`GROQ_API_KEY`) é obtida estritamente de variáveis de ambiente. O `ssdai` **nunca grava chaves em disco nem as exibe em logs ou saídas de debug**.
-5. **Degradação de Contexto em CPU (Interpolação Linear)**:
-   Diferente de GPUs dedicadas onde a taxa de processamento de prompt se mantém alta, em inferência via CPU a velocidade de ingestão de contexto cai sensivelmente conforme o tamanho da janela aumenta. O `ssdai` armazena pontos de calibração em múltiplos tamanhos e interpola a velocidade exata para o tamanho estimado.
-6. **Ajuste Bayesiano/Estatístico por Tipo de Tarefa**:
-   Ao acumular 3 ou mais tarefas de um mesmo tipo (ex: `bugfix`), o `ssdai` substitui os parâmetros teóricos de saída e número de rodadas pela média empírica do desenvolvedor, exibindo o desvio percentual médio observado.
+- [`internal/perfil`](internal/perfil/): manages paths relative to the executable (`perfil.Raiz()`), atomic read/write via temp file + rename for `config/perfil.json` and `config/historico.jsonl`, plus the statistical history-adjustment algorithm.
+- [`internal/calibrar`](internal/calibrar/): empirical benchmarks against `llama-server` and Groq. Supports multiple context points (e.g. 1000, 4000, 8000 tokens) and captures rate-limit HTTP headers (`x-ratelimit-*`).
+- [`internal/estimar`](internal/estimar/): linear interpolation for CPU context degradation, a probabilistic model of coding-agent rounds, Groq rate-limit wait penalties and history-based adjustment.
+- [`internal/iniciar`](internal/iniciar/): connectivity test with a short timeout, subprocess orchestration for `llama-server` with `/health` endpoint polling, graceful shutdown on `SIGINT`/`SIGTERM`, and launching OpenCode with the provider and model injected.
+- [`internal/router`](internal/router/): decision engine across the **6 experimental conditions**: (1) local-only, (2) cloud-only, (3) predefined heuristic rules (t/s + TPM + lexical complexity), (4) dynamic in-context learning (ICL) routing with few-shot demonstrations from `config/icl_exemplos.json`, (5) cascade, and (6) a token-budget gate (TPM / TPD).
+- [`internal/proxy`](internal/proxy/): OpenAI-compatible HTTP proxy server (`127.0.0.1:8088/v1/chat/completions`) with SSE streaming (`text/event-stream`) and buffered responses, intercepting OpenCode calls and dispatching them transparently according to the active experimental condition (`--condicao`).
+- [`internal/benchmark`](internal/benchmark/): automated experimental evaluation engine over reproducible task suites (`config/dataset_benchmark.json`), checking quality assertions, calculating USD cost, router latency and total latency, and writing structured results to `.jsonl`.
 
 ---
 
-## Estrutura do Diretório Portátil
+## Design and engineering decisions
+
+1. **Zero external dependencies (pure Go 1.21+)**: the project uses only the Go standard library (`net/http`, `os/exec`, `encoding/json`, `sync`, etc.). No heavy `vendor/` or `go.sum`, and no supply-chain breakage risk.
+2. **100% portable and drive-letter agnostic**: on operating systems such as Windows, the external drive letter changes constantly (`D:`, `E:`, `F:`). `ssdai` resolves its root directory dynamically by inspecting its own executable path (`os.Executable()`), with an override via the `SSDAI_RAIZ` environment variable.
+3. **Power-failure resilience (atomic writes)**: removable storage is subject to accidental disconnection. All writes (`perfil.json`, `historico.jsonl`) use temp-file write with `fsync` followed by atomic replacement (`os.Rename`), preventing file corruption.
+4. **Strict secret isolation**: the API key (`GROQ_API_KEY`) is read strictly from environment variables. `ssdai` **never writes keys to disk and never shows them in logs or debug output**.
+5. **CPU context degradation (linear interpolation)**: unlike dedicated GPUs, where prompt-processing speed stays high, CPU inference prompt-ingestion speed drops noticeably as the context window grows. `ssdai` stores calibration points at multiple sizes and interpolates the exact speed for the estimated size.
+6. **Statistical adjustment by task type**: once 3 or more tasks of the same type (e.g. `bugfix`) have accumulated, `ssdai` replaces the theoretical output and round-count parameters with the developer's empirical averages, showing the average observed deviation.
+
+---
+
+## Portable directory structure
 
 ```text
-D:\ (ou ponto de montagem do SSD)
+D:\ (or SSD mount point)
 ├── bin/
-│   ├── ssdai.exe                 # Executável compilado
-│   ├── llama-server.exe          # Binário do llama.cpp
-│   └── opencode.exe              # Agente de código
+│   ├── ssdai.exe                 # Compiled executable
+│   ├── llama-server.exe          # llama.cpp binary
+│   └── opencode.exe              # Coding agent
 ├── config/
-│   ├── perfil.json               # Métricas calibradas de hardware
-│   ├── limites.json              # Quotas e limites do Groq
-│   ├── local.json                # Configuração do modelo e contexto local
-│   └── historico.jsonl           # Histórico de execuções reais
+│   ├── perfil.json               # Calibrated hardware metrics
+│   ├── limites.json              # Groq quotas and limits
+│   ├── local.json                # Local model and context configuration
+│   └── historico.jsonl           # History of real executions
 ├── models/
 │   └── qwen2.5-coder-3b-instruct-q4_k_m.gguf
-├── projetos/                     # Repositórios e workspaces
-└── docs/                         # Manuais e documentações offline
+├── projetos/                     # Repositories and workspaces
+└── docs/                         # Offline manuals and documentation
 ```
 
 ---
 
-## Instalação e Compilação Multi-Plataforma
+## Installation and multi-platform build
 
-### Compilação Rápida com PowerShell (`build.ps1`)
+### Quick build with PowerShell (`build.ps1`)
 
-O repositório inclui o script [`build.ps1`](build.ps1) pronto para compilação cruzada:
+The repository includes a [`build.ps1`](build.ps1) script ready for cross-compilation:
 
 ```powershell
-# Compilar para todas as plataformas (Windows, Linux e macOS amd64/arm64)
+# Build for all platforms (Windows, Linux and macOS amd64/arm64)
 .\build.ps1 -Target all
 
-# Compilar apenas para a plataforma local (Windows)
+# Build only for the local platform (Windows)
 .\build.ps1 -Target windows
 ```
 
-### Compilação Manual via Go CLI
+### Manual build with the Go CLI
 
 ```bash
 # Windows (x64)
@@ -144,18 +140,18 @@ GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bi
 
 ---
 
-## Guia de Uso e Exemplos de Saída
+## Usage guide and sample output
 
-### 1. Calibração de Hardware (`calibrar`)
+### 1. Hardware calibration (`calibrar`)
 
-Executa benchmarks empíricos contra os endpoints local e da nuvem:
+Runs empirical benchmarks against the local and cloud endpoints:
 
 ```powershell
-# Calibrar local e Groq com múltiplos pontos de contexto
+# Calibrate local and Groq with multiple context points
 .\bin\ssdai.exe calibrar --tamanhos 1000,4000,8000
 ```
 
-**Exemplo de Saída:**
+**Sample output:**
 ```text
 === Calibrando Modo Local (http://localhost:8080) ===
 Modelo: qwen2.5-coder-3b-instruct-q4_k_m.gguf
@@ -179,15 +175,15 @@ Perfil salvo com sucesso em D:\config\perfil.json
 
 ---
 
-### 2. Estimativa de Tempo (`estimar`)
+### 2. Time estimation (`estimar`)
 
-Projeta o tempo de execução considerando tamanho do prompt, geração esperada e rodadas do agente:
+Projects execution time considering prompt size, expected generation and agent rounds:
 
 ```powershell
 .\bin\ssdai.exe estimar --prompt 4000 --saida 600 --rodadas 3 --tipo bugfix
 ```
 
-**Exemplo de Saída:**
+**Sample output:**
 ```text
 === Estimativa de Tempo para Tarefa ===
 Parametros: Prompt=4000 tokens, Saida=600 tokens, Rodadas=3
@@ -213,15 +209,15 @@ Recomendacao: Modo Groq e 2.5x mais rapido para esta tarefa.
 
 ---
 
-### 3. Inicialização e Decisão Interativa (`iniciar`)
+### 3. Startup and interactive decision (`iniciar`)
 
-Exibe as estimativas, testa a conectividade e gerencia os serviços necessários:
+Shows the estimates, tests connectivity and manages the required services:
 
 ```powershell
 .\bin\ssdai.exe iniciar --prompt 2500 --tipo refactor
 ```
 
-**Exemplo de Saída:**
+**Sample output:**
 ```text
 === Decisao de Execucao (OpenCode) ===
 Estimativa:
@@ -239,15 +235,15 @@ Iniciando OpenCode com provedor local...
 
 ---
 
-### 4. Registro e Aprendizado Contínuo (`registrar`)
+### 4. Recording and continuous learning (`registrar`)
 
-Após concluir uma tarefa no agente, registre as métricas reais para aprimorar o modelo preditivo:
+After finishing a task in the agent, record the real metrics to improve the predictive model:
 
 ```powershell
 .\bin\ssdai.exe registrar --tipo bugfix --modo local --tempo 1m15s --prompt 3800 --saida 420 --rodadas 2
 ```
 
-**Exemplo de Saída:**
+**Sample output:**
 ```text
 Tarefa registrada com sucesso em D:\config\historico.jsonl!
 Desvio da estimativa para esta execucao: -3.8%
@@ -256,25 +252,25 @@ Total de tarefas registradas do tipo 'bugfix': 6
 
 ---
 
-## Referência Completa de Comandos
+## Full command reference
 
-| Comando | Flags Principais | Descrição |
+| Command | Main flags | Description |
 | :--- | :--- | :--- |
-| `calibrar` | `--url-local`, `--modelo-groq`, `--tamanhos`, `--debug` | Mede velocidade do hardware local e da nuvem e salva `config/perfil.json`. |
-| `estimar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Projeta o tempo em cada modo com interpolação de contexto e histórico. |
-| `iniciar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Menu interativo de seleção de inferência, fallback e inicialização do OpenCode. |
-| `registrar` | `--tipo`, `--modo`, `--tempo`, `--prompt`, `--saida`, `--rodadas` | Salva o tempo real da tarefa em `config/historico.jsonl` para auto-ajuste. |
-| `rotear` | `--politica`, `--tarefa`, `--tokens`, `--url-roteador` | Avalia uma tarefa sob uma política (`local`, `nuvem`, `heuristico`, `icl`). |
-| `proxy` | `--endereco`, `--condicao`, `--url-local`, `--url-nuvem` | Sobe o servidor Proxy HTTP OpenAI-Compatible (`127.0.0.1:8088/v1`). |
-| `benchmark` | `--dataset`, `--condicao`, `--saida`, `--url-local`, `--url-nuvem` | Executa o benchmark científico nas condições `1`, `2`, `3`, `4` ou `all`. |
+| `calibrar` | `--url-local`, `--modelo-groq`, `--tamanhos`, `--debug` | Measures local hardware and cloud speed and saves `config/perfil.json`. |
+| `estimar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Projects the time in each mode with context interpolation and history. |
+| `iniciar` | `--prompt`, `--saida`, `--rodadas`, `--tipo`, `--debug` | Interactive inference-mode selection menu, fallback and OpenCode startup. |
+| `registrar` | `--tipo`, `--modo`, `--tempo`, `--prompt`, `--saida`, `--rodadas` | Saves the task's real time in `config/historico.jsonl` for self-adjustment. |
+| `rotear` | `--politica`, `--tarefa`, `--tokens`, `--url-roteador` | Evaluates a task under a policy (`local`, `nuvem`, `heuristico`, `icl`). |
+| `proxy` | `--endereco`, `--condicao`, `--url-local`, `--url-nuvem` | Starts the OpenAI-compatible HTTP proxy server (`127.0.0.1:8088/v1`). |
+| `benchmark` | `--dataset`, `--condicao`, `--saida`, `--url-local`, `--url-nuvem` | Runs the benchmark across the experimental conditions and writes JSONL results. |
 
 ---
 
-## Garantia de Qualidade e Testes
+## Quality assurance and tests
 
-O projeto segue padrões estritos de qualidade:
-- **100% dos testes unitários usam mocks em memória** (`httptest` e transportes customizados), garantindo que os testes executem mesmo em ambientes sem conectividade de rede ou permissões de socket restritas.
-- **Validação estrita**:
+The project follows strict quality standards:
+- **100% of unit tests use in-memory mocks** (`httptest` and custom transports), so tests run even in environments without network connectivity or with restricted socket permissions.
+- **Strict validation**:
   ```powershell
   go fmt ./...
   go vet ./...
@@ -283,6 +279,6 @@ O projeto segue padrões estritos de qualidade:
 
 ---
 
-## Licença
+## License
 
-Distribuído sob a licença **MIT**. Consulte [`LICENSE`](LICENSE) para mais detalhes.
+Distributed under the **MIT** license. See [`LICENSE`](LICENSE) for details.
