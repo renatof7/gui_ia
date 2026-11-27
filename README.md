@@ -7,7 +7,7 @@
 
 A portable Go CLI designed to live on an **external SSD**, helping developers decide intelligently and predictively whether to run coding tasks with language models via **offline local inference** (`llama-server` on CPU) or **cloud inference** (Groq's high-speed API), integrated with the **OpenCode** coding agent.
 
-It routes coding-agent tasks between a local model (`qwen2.5-coder-3b-instruct`) and the cloud (`openai/gpt-oss-20b` on Groq) across 4 experimental conditions: heuristics, in-context learning (few-shot), cascade and a token-budget gate (TPM / TPD). Evaluation is reproducible: JSONL results plus a metadata sidecar with dataset hash and seed, USD cost accounting and agreement with human labels.
+It routes coding-agent tasks between a local model (`qwen2.5-coder-3b-instruct`) and the cloud (`openai/gpt-oss-20b` on Groq) across 4 experimental conditions: local-only, cloud-only, heuristic rules and dynamic in-context learning (ICL). Evaluation is reproducible: JSONL results plus a metadata sidecar with dataset hash and seed, USD cost accounting and agreement with human labels.
 
 ---
 
